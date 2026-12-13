@@ -1,0 +1,13 @@
+# Exports, backups and keys must never be committed.
+*.csv
+*.1pux
+*.1pif
+*.kdbx
+keyvault-backup-*.json
+.env*
+*.pem
+*.key
+# Screenshots can show passwords.
+*.png
+*.jpg
+*.jpeg

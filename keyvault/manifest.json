@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "KeyVault",
+  "version": "1.3.0",
+  "description": "A local, encrypted vault for your passwords and API keys. Nothing leaves your computer.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlyZv+OMuVGHyCMtJwkaqxq1mFczt5ZX0pKAXdDeO/CehDtBKZIM3PbQQPRL8UBm3nYmZc/WxOHaepuZItsYX4+W8I4OqafwcezFkKKaSRXS8Z2sAtdMQ2uCHkbgr9hz9ARQdA7Hn2EJM6r0nmECM9WVEyKPKUWxWgl3sQWi50J1SB6yQgc6DjEqAo6n+ATLTZejGZe1uitVoIQ0sH2qmhVKCIueLtNAHU2VJL73l95QAlUZGGYbMiRKufNbA4DlZW9EOlf2WRo0IODHpR4pXsTGJ9T0I8mM6zjPN08rUinqKgRSAs9g9Pe+xvYEFERx4ybaQRy3fONeXSXhjWjgTBwIDAQAB",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting",
+    "alarms",
+    "idle",
+    "offscreen",
+    "clipboardWrite"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "KeyVault"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+L"
+      }
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

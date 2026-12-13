@@ -1,0 +1,333 @@
+// Runs on web pages. Shows saved logins under sign-in boxes, and a "Save login?"
+// card after you sign in. It holds no vault data; it asks the extension each time.
+
+(() => {
+  const seenPasswordBoxes = new WeakSet(); // stays true after "show password"
+  let root, dropdown, card, activeField;
+
+  const ask = async (type, data = {}) => {
+    try {
+      return await chrome.runtime.sendMessage({ ...data, from: 'page', type });
+    } catch {
+      return null; // the extension was reloaded; this page needs a refresh
+    }
+  };
+
+  // ---------- finding sign-in boxes ----------
+
+  const isInput = (el) => el instanceof HTMLInputElement;
+  const visible = (el) => el.getClientRects().length > 0 && !el.disabled && !el.readOnly;
+  const isPassword = (el) => {
+    if (el.type === 'password') seenPasswordBoxes.add(el);
+    return seenPasswordBoxes.has(el);
+  };
+  const isTextLike = (el) => ['text', 'email', 'tel'].includes(el.type) && !isPassword(el);
+  const looksLikeUser = (el) => /user|email|login|phone|account/i.test(`${el.autocomplete} ${el.name} ${el.id}`);
+
+  // A box asking for the 6-digit authenticator code.
+  function isCodeBox(el) {
+    if (!isInput(el) || !['text', 'tel', 'number', 'password'].includes(el.type)) return false;
+    if (el.autocomplete === 'one-time-code') return true;
+    const hints = `${el.name} ${el.id} ${el.placeholder} ${el.getAttribute('aria-label') || ''}`;
+    if (/otp|2fa|mfa|one.?time|verification.?code|authenticat|auth.?code/i.test(hints)) return true;
+    return /^code$/i.test(el.name || el.id) && (el.inputMode === 'numeric' || el.maxLength === 6);
+  }
+
+  // The username and password boxes belonging to the same form as `field`.
+  function boxesAround(field) {
+    const scope = field?.form || document;
+    const inputs = [...scope.querySelectorAll('input')].filter((el) => visible(el) && !isCodeBox(el));
+    const passwords = inputs.filter(isPassword);
+    let user;
+    if (passwords.length) {
+      const before = inputs.filter((el) => isTextLike(el) && el.compareDocumentPosition(passwords[0]) & Node.DOCUMENT_POSITION_FOLLOWING);
+      user = before.filter(looksLikeUser).pop() || before.pop();
+    } else {
+      user = inputs.find((el) => isTextLike(el) && /username|email/i.test(`${el.autocomplete} ${el.type} ${el.name}`) && looksLikeUser(el));
+    }
+    return { user, passwords };
+  }
+
+  function isSignInBox(el) {
+    if (!isInput(el) || !visible(el)) return false;
+    if (isCodeBox(el)) return true;
+    const { user, passwords } = boxesAround(el);
+    return el === user || passwords.includes(el);
+  }
+
+  // ---------- our own UI, sealed off from the page ----------
+
+  function ui() {
+    if (root?.host.isConnected) return root;
+    const host = document.createElement('keyvault-ui');
+    host.style.cssText = 'all:initial;position:fixed;top:0;left:0;z-index:2147483647';
+    root = host.attachShadow({ mode: 'closed' });
+    const style = document.createElement('style');
+    style.textContent = `
+      * { box-sizing: border-box; font-family: system-ui, "Segoe UI", sans-serif; }
+      .box { position: fixed; background: #222625; color: #eef2f0; border: 1px solid #424a47; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.45); font-size: 14px; line-height: 1.35; }
+      button { font-size: 14px; color: inherit; background: #353b39; border: 1px solid #424a47; border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+      button:hover { border-color: #4cc2a0; }
+      button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #4cc2a0; }
+      .menu { padding: 6px; max-height: 240px; overflow: auto; }
+      .item { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; background: transparent; border-color: transparent; padding: 8px; }
+      .item:hover { background: #353b39; }
+      .badge { flex: none; width: 32px; height: 32px; border-radius: 8px; background: #4cc2a0; color: #08221a; display: grid; place-items: center; font-weight: 700; text-transform: lowercase; }
+      .name { display: block; font-weight: 600; overflow-wrap: anywhere; }
+      .sub { display: block; color: #a8b4af; font-size: 12px; overflow-wrap: anywhere; }
+      .card { top: 16px; right: 16px; width: 360px; max-width: calc(100vw - 32px); padding: 16px; }
+      .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; font-weight: 700; }
+      .close { background: transparent; border: 0; font-size: 18px; padding: 0 6px; }
+      .tabs { display: flex; gap: 4px; background: #353b39; border-radius: 10px; padding: 4px; margin-bottom: 12px; }
+      .tabs button { flex: 1; border: 0; background: transparent; }
+      .tabs button[aria-pressed="true"] { background: #6b7471; }
+      .entry { display: flex; gap: 10px; align-items: center; border: 1px solid #5a6360; border-radius: 10px; padding: 10px; margin-bottom: 12px; }
+      .entry > div { flex: 1; min-width: 0; }
+      input, select { width: 100%; font-size: 14px; color: inherit; background: #171a19; border: 1px solid #424a47; border-radius: 6px; padding: 5px 7px; }
+      .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+      .primary { background: #4cc2a0; border-color: #4cc2a0; color: #08221a; font-weight: 700; }
+      .note { color: #a8b4af; font-size: 12px; margin: 0 0 12px; }
+    `;
+    root.append(style);
+    document.documentElement.append(host);
+    return root;
+  }
+
+  function el(tag, props = {}, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter(Boolean));
+    return node;
+  }
+
+  // Ignores clicks faked by the page's own scripts.
+  const button = (props, onClick, ...children) => {
+    const node = el('button', { type: 'button', ...props }, ...children);
+    node.addEventListener('click', (e) => { if (e.isTrusted) onClick(); });
+    return node;
+  };
+
+  const badge = (text) => el('span', { className: 'badge', textContent: (text || '?').slice(0, 2) });
+  const label = (name, sub) => el('span', {}, el('span', { className: 'name', textContent: name }), el('span', { className: 'sub', textContent: sub }));
+
+  // ---------- dropdown under the sign-in box ----------
+
+  function closeDropdown() {
+    dropdown?.remove();
+    dropdown = null;
+    activeField = null;
+  }
+
+  function placeDropdown() {
+    if (!dropdown || !activeField?.isConnected) return closeDropdown();
+    const r = activeField.getBoundingClientRect();
+    const width = Math.max(r.width, 260);
+    dropdown.style.width = `${width}px`;
+    dropdown.style.left = `${Math.max(8, Math.min(r.left, innerWidth - width - 8))}px`;
+    dropdown.style.top = `${r.bottom + 4}px`;
+  }
+
+  async function openDropdown(field) {
+    if (activeField === field && dropdown) return;
+    closeDropdown();
+    activeField = field;
+    const forCode = isCodeBox(field);
+    const answer = await ask('suggest');
+    if (activeField !== field || dropdown || !answer) return;
+    const accounts = (answer.items || []).filter((i) => !forCode || i.code);
+    if (!answer.locked && !accounts.length) return;
+
+    const menu = el('div', { className: 'box menu' });
+    // Keeps the cursor in the page's box while you click.
+    menu.addEventListener('mousedown', (e) => e.preventDefault());
+    if (answer.locked) {
+      menu.append(button({ className: 'item' }, async () => {
+        const opened = await ask('unlock');
+        if (opened) closeDropdown();
+        else menu.replaceChildren(el('p', { className: 'note', textContent: 'Click the KeyVault icon in your toolbar to unlock, then click this box again.' }));
+      }, badge('kv'), label('KeyVault is locked', 'Click to unlock')));
+    } else {
+      for (const item of accounts) {
+        const sub = item.username || 'No username';
+        menu.append(button({ className: 'item' }, () => (forCode ? chooseCode(item.id, field) : choose(item.id, field)),
+          badge(item.title), label(item.title, forCode ? `Fill authenticator code · ${sub}` : sub)));
+      }
+    }
+    dropdown = menu;
+    ui().append(menu);
+    placeDropdown();
+  }
+
+  function setValue(box, value) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(box, value);
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  async function choose(id, field) {
+    const login = await ask('credentials', { id });
+    const { user, passwords } = boxesAround(field);
+    closeDropdown();
+    if (!login) return;
+    if (user && login.username) setValue(user, login.username);
+    if (passwords[0]) setValue(passwords[0], login.password);
+  }
+
+  async function chooseCode(id, field) {
+    const answer = await ask('code', { id });
+    closeDropdown();
+    if (!answer?.code) return;
+    // Some sites use one small box per digit.
+    let boxes = [field];
+    if (field.maxLength === 1) {
+      for (let parent = field.parentElement; parent; parent = parent.parentElement) {
+        const found = [...parent.querySelectorAll('input')].filter((el) => el.maxLength === 1 && visible(el));
+        if (found.length >= answer.code.length) { boxes = found; break; }
+      }
+    }
+    if (boxes.length === 1) setValue(field, answer.code);
+    else [...answer.code].forEach((digit, i) => setValue(boxes[i], digit));
+  }
+
+  // ---------- "Save login?" card ----------
+
+  function closeCard() {
+    card?.remove();
+    card = null;
+  }
+
+  function showCard(info, message) {
+    closeCard();
+    const close = button({ className: 'close', textContent: '×', ariaLabel: 'Close' }, () => { ask('dismiss'); closeCard(); });
+    const head = el('div', { className: 'head' }, el('span', { textContent: info.locked ? 'Save login?' : info.mode === 'update' ? 'Update login?' : 'Save login?' }), close);
+    const note = message && el('p', { className: 'note', textContent: message });
+    const box = el('div', { className: 'box card', role: 'dialog', ariaLabel: 'Save login' }, head);
+
+    if (info.locked) {
+      box.append(
+        el('div', { className: 'entry' }, badge(info.host), label(info.host, info.username)),
+        el('p', { className: 'note', textContent: message || 'KeyVault is locked. Unlock it to save this login.' }),
+        el('div', { className: 'foot' }, el('span'), button({ className: 'primary', textContent: 'Unlock' }, async () => {
+          if (!(await ask('unlock'))) showCard(info, 'Click the KeyVault icon in your toolbar and unlock. This card will update.');
+        })),
+      );
+    } else {
+      let mode = info.mode;
+      const name = el('input', { value: info.host, ariaLabel: 'Name' });
+      const target = el('select', { ariaLabel: 'Login to update' },
+        ...info.candidates.map((c) => el('option', { value: c.id, textContent: `${c.title} (${c.username || 'no username'})` })));
+      if (info.targetId) target.value = info.targetId;
+      const detail = el('div');
+      const entry = el('div', { className: 'entry' }, badge(info.host), detail);
+      const newTab = button({ textContent: 'New Item' }, () => { mode = 'new'; render(); });
+      const updateTab = button({ textContent: 'Update Existing' }, () => { mode = 'update'; render(); });
+      const submit = button({ className: 'primary' }, async () => {
+        const result = await ask('save', { mode, targetId: target.value, title: name.value });
+        if (result?.saved) {
+          box.replaceChildren(el('div', { className: 'head' }, el('span', { textContent: 'Saved to KeyVault ✓' })));
+          setTimeout(() => { if (card === box) closeCard(); }, 2000);
+        } else if (result?.locked) {
+          showCard({ ...info, locked: true });
+        } else {
+          showCard(info, result?.error || 'Could not save. Refresh the page and sign in again.');
+        }
+      });
+      const render = () => {
+        newTab.ariaPressed = String(mode === 'new');
+        updateTab.ariaPressed = String(mode === 'update');
+        submit.textContent = mode === 'new' ? 'Save' : 'Update';
+        detail.replaceChildren(
+          mode === 'new' ? name : target,
+          el('span', { className: 'sub', textContent: info.username || 'No username' }),
+        );
+      };
+      render();
+      if (info.candidates.length) box.append(el('div', { className: 'tabs' }, newTab, updateTab));
+      box.append(entry, ...(note ? [note] : []), el('div', { className: 'foot' }, el('span', { className: 'sub', textContent: 'KeyVault' }), submit));
+    }
+    card = box;
+    ui().append(box);
+  }
+
+  // ---------- noticing a sign-in ----------
+
+  let lastSent = '';
+
+  async function capture(field) {
+    const { user, passwords } = boxesAround(field);
+    const filled = passwords.map((p) => p.value).filter(Boolean);
+    if (!filled.length) {
+      if (!passwords.length && user?.value) ask('username', { username: user.value });
+      return;
+    }
+    // On "change password" forms the new password is the one typed twice, else the last.
+    const password = filled.find((v, i) => filled.indexOf(v) !== i) || filled.at(-1);
+    const username = user?.value.trim() || '';
+    const signature = JSON.stringify([username, password]);
+    if (signature === lastSent) return;
+    lastSent = signature;
+    setTimeout(() => (lastSent = ''), 2000);
+    const info = await ask('captured', { username, password });
+    if (info && !info.error) showCard(info);
+  }
+
+  const ours = (e) => root && e.composedPath().includes(root.host);
+
+  document.addEventListener('submit', (e) => {
+    const field = e.target.querySelector?.('input');
+    if (field) capture(field);
+  }, true);
+
+  document.addEventListener('keydown', (e) => {
+    if (!e.isTrusted || ours(e)) return;
+    if (e.key === 'Escape') closeDropdown();
+    if (e.key === 'Enter' && isInput(e.target)) {
+      capture(e.target);
+      closeDropdown();
+    }
+  }, true);
+
+  document.addEventListener('click', (e) => {
+    if (!e.isTrusted || ours(e)) return;
+    const target = e.composedPath()[0];
+    if (!(target instanceof Element)) return;
+    const pressed = target.closest('button, input[type=submit], [role=button]');
+    if (pressed && (pressed.type === 'submit' || /sign|log ?in|continue|next|submit|register|create|save|change|update/i.test(pressed.textContent || pressed.value || ''))) {
+      const scope = pressed.closest('form') || document;
+      const field = scope.querySelector('input[type=password]') || scope.querySelector('input');
+      if (field) capture(field);
+    } else if (isSignInBox(target)) {
+      openDropdown(target);
+    }
+  }, true);
+
+  document.addEventListener('focusin', (e) => {
+    if (ours(e)) return;
+    if (isSignInBox(e.target)) openDropdown(e.target);
+    else closeDropdown();
+  }, true);
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!ours(e) && e.target !== activeField) closeDropdown();
+  }, true);
+
+  document.addEventListener('input', (e) => {
+    if (e.isTrusted && !ours(e)) closeDropdown();
+  }, true);
+
+  addEventListener('scroll', placeDropdown, true);
+  addEventListener('resize', placeDropdown);
+
+  // Refresh after unlocking in the toolbar popup.
+  async function checkPending() {
+    const info = await ask('pending');
+    if (info && !info.error) showCard(info);
+  }
+  chrome.runtime.onMessage.addListener((message) => {
+    if (message?.type === 'unlocked') checkPending();
+  });
+  addEventListener('focus', () => { if (card) checkPending(); });
+
+  checkPending(); // a sign-in may have just loaded this page
+  if (isSignInBox(document.activeElement)) openDropdown(document.activeElement);
+})();
