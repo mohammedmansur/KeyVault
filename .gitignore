@@ -11,3 +11,5 @@ keyvault-backup-*.json
 *.png
 *.jpg
 *.jpeg
+# The extension icons are not screenshots.
+!keyvault/icons/*.png

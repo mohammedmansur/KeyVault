@@ -64,29 +64,29 @@
     root = host.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
     style.textContent = `
-      * { box-sizing: border-box; font-family: system-ui, "Segoe UI", sans-serif; }
-      .box { position: fixed; background: #222625; color: #eef2f0; border: 1px solid #424a47; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.45); font-size: 14px; line-height: 1.35; }
-      button { font-size: 14px; color: inherit; background: #353b39; border: 1px solid #424a47; border-radius: 8px; padding: 7px 12px; cursor: pointer; }
-      button:hover { border-color: #4cc2a0; }
-      button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #4cc2a0; }
-      .menu { padding: 6px; max-height: 240px; overflow: auto; }
-      .item { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; background: transparent; border-color: transparent; padding: 8px; }
-      .item:hover { background: #353b39; }
-      .badge { flex: none; width: 32px; height: 32px; border-radius: 8px; background: #4cc2a0; color: #08221a; display: grid; place-items: center; font-weight: 700; text-transform: lowercase; }
+      * { box-sizing: border-box; font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+      .box { position: fixed; background: #1c2540; color: #eef1f8; border: 1px solid #3a4770; border-radius: 12px; box-shadow: 0 12px 32px rgba(6,10,22,.5); font-size: 14px; line-height: 1.4; text-align: left; }
+      button { font-size: 14px; color: inherit; background: #26314f; border: 1px solid #3a4770; border-radius: 8px; padding: 7px 13px; cursor: pointer; }
+      button:hover { border-color: #edbd5c; }
+      button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #edbd5c; outline-offset: 1px; }
+      .menu { padding: 5px; max-height: 240px; overflow: auto; }
+      .item { display: flex; gap: 11px; align-items: center; width: 100%; text-align: left; background: transparent; border-color: transparent; padding: 8px; }
+      .item:hover { background: #26314f; border-color: transparent; }
+      .badge { flex: none; width: 34px; height: 34px; border-radius: 50%; background: #e3ad45; color: #2a1d02; display: grid; place-items: center; font-weight: 700; text-transform: uppercase; }
       .name { display: block; font-weight: 600; overflow-wrap: anywhere; }
-      .sub { display: block; color: #a8b4af; font-size: 12px; overflow-wrap: anywhere; }
-      .card { top: 16px; right: 16px; width: 360px; max-width: calc(100vw - 32px); padding: 16px; }
-      .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; font-weight: 700; }
-      .close { background: transparent; border: 0; font-size: 18px; padding: 0 6px; }
-      .tabs { display: flex; gap: 4px; background: #353b39; border-radius: 10px; padding: 4px; margin-bottom: 12px; }
-      .tabs button { flex: 1; border: 0; background: transparent; }
-      .tabs button[aria-pressed="true"] { background: #6b7471; }
-      .entry { display: flex; gap: 10px; align-items: center; border: 1px solid #5a6360; border-radius: 10px; padding: 10px; margin-bottom: 12px; }
+      .sub { display: block; color: #a3aecb; font-size: 12.5px; overflow-wrap: anywhere; }
+      .card { top: 16px; right: 16px; width: 348px; max-width: calc(100vw - 32px); padding: 16px; border-top: 3px solid #e3ad45; }
+      .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; font-size: 16px; font-weight: 650; }
+      .close { background: transparent; border: 0; font-size: 20px; line-height: 1; padding: 2px 7px; color: #a3aecb; }
+      .tabs { display: flex; gap: 3px; background: #131a2c; border-radius: 9px; padding: 3px; margin-bottom: 12px; }
+      .tabs button { flex: 1; border: 0; background: transparent; padding: 5px; }
+      .tabs button[aria-pressed="true"] { background: #3a4770; font-weight: 600; }
+      .entry { display: flex; gap: 11px; align-items: center; background: #131a2c; border-radius: 10px; padding: 11px; margin-bottom: 14px; }
       .entry > div { flex: 1; min-width: 0; }
-      input, select { width: 100%; font-size: 14px; color: inherit; background: #171a19; border: 1px solid #424a47; border-radius: 6px; padding: 5px 7px; }
+      input, select { width: 100%; font-size: 14px; color: inherit; background: #1c2540; border: 1px solid #3a4770; border-radius: 7px; padding: 6px 8px; margin-bottom: 3px; }
       .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-      .primary { background: #4cc2a0; border-color: #4cc2a0; color: #08221a; font-weight: 700; }
-      .note { color: #a8b4af; font-size: 12px; margin: 0 0 12px; }
+      .primary { background: #e3ad45; border-color: #e3ad45; color: #2a1d02; font-weight: 650; padding: 8px 20px; }
+      .note { color: #a3aecb; font-size: 12.5px; margin: 0 0 12px; }
     `;
     root.append(style);
     document.documentElement.append(host);
@@ -106,7 +106,7 @@
     return node;
   };
 
-  const badge = (text) => el('span', { className: 'badge', textContent: (text || '?').slice(0, 2) });
+  const badge = (text) => el('span', { className: 'badge', textContent: (text || '?').slice(0, 1) });
   const label = (name, sub) => el('span', {}, el('span', { className: 'name', textContent: name }), el('span', { className: 'sub', textContent: sub }));
 
   // ---------- dropdown under the sign-in box ----------

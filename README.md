@@ -19,7 +19,8 @@ A password and API key vault that lives in your browser. Everything is encrypted
 - **Using 1Password or another manager too?** Their dropdowns will overlap with this one. Turn one of them off, including the browser's own "Offer to save passwords" setting.
 - **Copy:** the clipboard is cleared 30 seconds later.
 - **Lock:** automatic after 5 minutes (changeable), when your screen locks, and when the browser closes.
-- **Backup:** Settings → Download backup. Do this after adding anything important. Removing the extension erases the vault.
+- **Export:** Settings → Export, confirm your master password, then **Export all credentials**. The file is encrypted and needs that password to open. Do this after adding anything important. Removing the extension erases the vault.
+- **Restore:** on a new PC, choose **Restore from an export file** on the first screen.
 
 ## Authenticator (2FA) codes
 

@@ -4,33 +4,41 @@ import { siteMatches, hostOf } from './lib/url.js';
 import { generatePassword } from './lib/generator.js';
 import { fillLogin } from './lib/fill.js';
 import { importCsv } from './lib/import.js';
+import { exportVault } from './lib/backup.js';
 import { otpOf, notesWithoutOtp, parseOtp, totpCode } from './lib/totp.js';
+import { h, icon, dial, ring, monogram } from './lib/dom.js';
 
 const MIN_MASTER = 10;
 const app = document.getElementById('app');
 let items = [];
 let key = null;
+let filter = 'all';
 
-// Builds elements without innerHTML, so saved text can never run as code.
-function h(tag, props = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [name, value] of Object.entries(props)) {
-    if (name.startsWith('on')) el.addEventListener(name.slice(2), value);
-    else if (name in el) el[name] = value;
-    else el.setAttribute(name, value);
-  }
-  el.append(...children.filter(Boolean));
-  return el;
-}
+// ---------- building blocks ----------
 
-const show = (...children) => app.replaceChildren(...children);
+const show = (...children) => app.replaceChildren(...children.filter(Boolean));
 const button = (text, onclick, className = '') => h('button', { type: 'button', textContent: text, onclick, className });
+const iconButton = (name, label, onclick) =>
+  h('button', { type: 'button', className: 'icon', 'aria-label': label, title: label, onclick }, icon(name));
 const field = (label, props, tag = 'input') => {
   const input = h(tag, props);
-  return { input, el: h('label', {}, label, input) };
+  return { input, el: h('label', {}, h('span', { textContent: label }), input) };
 };
 const password = (label, name, autocomplete) =>
   field(label, { type: 'password', name, autocomplete, required: true });
+
+// A full screen: fixed top bar, scrolling middle, optional fixed bottom bar.
+function screen({ title, back, actions = [], body, footer }) {
+  show(
+    h('header', { className: 'bar' },
+      back ? iconButton('back', 'Back', back) : h('span', { className: 'brand' }, dial(24)),
+      h('h1', { textContent: title }),
+      ...actions,
+    ),
+    h('div', { className: 'scroll' }, ...body),
+    footer && h('footer', { className: 'bar' }, ...footer),
+  );
+}
 
 let toastTimer;
 function toast(text) {
@@ -60,6 +68,8 @@ function form(submitText, children, onSubmit) {
   }, ...children, error, submit);
 }
 
+// ---------- vault ----------
+
 const loadVault = async () => (await chrome.storage.local.get('vault')).vault;
 
 async function save(nextItems) {
@@ -72,6 +82,11 @@ async function save(nextItems) {
   await chrome.storage.local.set({ vault });
   items = nextItems;
   await touch();
+}
+
+async function currentTab() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab;
 }
 
 async function unlocked(newKey, newItems) {
@@ -91,29 +106,39 @@ async function lockNow() {
   await start();
 }
 
+// ---------- locked screens ----------
+
+function door(title, text, ...children) {
+  show(
+    h('div', { className: 'door' }, dial(80), h('h1', { textContent: title }), h('p', { textContent: text })),
+    h('div', { className: 'scroll' }, ...children),
+  );
+}
+
 function setupView() {
   const first = password('Master password', 'new', 'new-password');
   const again = password('Type it again', 'confirm', 'new-password');
-  show(
-    h('h1', { textContent: 'Create your vault' }),
-    h('p', { className: 'muted', textContent: `Pick a master password of at least ${MIN_MASTER} characters. A few random words works well. It is never saved, so if you forget it nobody can recover your data.` }),
-    form('Create vault', [first.el, again.el], async () => {
+  const meter = h('p', { className: 'hint', textContent: `At least ${MIN_MASTER} characters. A few random words works well.` });
+  first.input.addEventListener('input', () => {
+    const n = first.input.value.length;
+    meter.textContent = n < MIN_MASTER ? `${MIN_MASTER - n} more characters needed` : n < 16 ? 'Good. Longer is stronger.' : 'Strong length.';
+  });
+  door('Create your vault', 'Your master password is never saved. If you forget it, nobody can recover your data.',
+    form('Create vault', [first.el, meter, again.el], async () => {
       if (first.input.value.length < MIN_MASTER) throw new Error(`Use at least ${MIN_MASTER} characters.`);
       if (first.input.value !== again.input.value) throw new Error("The two passwords don't match.");
       const { vault, key: newKey } = await createVault(first.input.value);
       await chrome.storage.local.set({ vault });
       await unlocked(newKey, []);
     }),
-    h('h2', { textContent: 'Already have a backup?' }),
-    restoreForm(),
+    section('Restore from an export file', restoreForm()),
   );
   first.input.focus();
 }
 
 function unlockView() {
   const master = password('Master password', 'master', 'current-password');
-  show(
-    h('h1', { textContent: 'KeyVault is locked' }),
+  door('KeyVault is locked', 'Your data stays encrypted on this computer.',
     form('Unlock', [master.el], async () => {
       const opened = await openVault(await loadVault(), master.input.value);
       await unlocked(opened.key, opened.items);
@@ -122,10 +147,7 @@ function unlockView() {
   master.input.focus();
 }
 
-async function currentTab() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  return tab;
-}
+// ---------- using an item ----------
 
 async function copy(value, what) {
   await navigator.clipboard.writeText(value);
@@ -148,90 +170,166 @@ async function fill(item) {
     toast({
       filled: 'Filled.',
       'username-only': 'Username filled. Go to the next step, then click Fill again.',
-      'no-fields': 'No sign-in boxes found. Use the Copy buttons.',
+      'no-fields': 'No sign-in boxes found. Use the copy buttons.',
       moved: 'The page changed. Try again.',
     }[result]);
   } catch {
-    toast("Chrome doesn't allow filling this page. Use the Copy buttons.");
+    toast("Chrome doesn't allow filling this page. Use the copy buttons.");
   }
 }
 
-// Live authenticator codes in the list.
-const codeLines = new Map();
+// Live authenticator codes. The ring empties as the code runs out.
+const liveCodes = new Map();
 async function refreshCodes() {
-  for (const [line, secret] of codeLines) {
-    if (!line.isConnected) { codeLines.delete(line); continue; }
+  for (const [el, secret] of liveCodes) {
+    if (!el.isConnected) { liveCodes.delete(el); continue; }
+    const [meter, digits] = el.children;
     try {
       const { code, secondsLeft } = await totpCode(secret);
-      line.textContent = `${code.slice(0, 3)} ${code.slice(3)}  ·  ${secondsLeft}s`;
+      const half = Math.ceil(code.length / 2);
+      digits.textContent = `${code.slice(0, half)} ${code.slice(half)}`;
+      meter.style.setProperty('--left', secondsLeft / parseOtp(secret).period);
+      el.classList.toggle('ending', secondsLeft <= 5);
+      el.title = `Copy code (${secondsLeft}s left)`;
     } catch {
-      line.textContent = 'Authenticator key is not valid. Edit to fix it.';
+      digits.textContent = 'Fix this authenticator key';
     }
   }
 }
 setInterval(refreshCodes, 1000);
 
-async function copyCode(secret) {
-  const { code, secondsLeft } = await totpCode(secret);
-  await copy(code, `Code (${secondsLeft}s left)`);
+function codeButton(secret) {
+  const el = h('button', {
+    type: 'button',
+    className: 'code',
+    'aria-label': 'Copy authenticator code',
+    onclick: async () => copy((await totpCode(secret)).code, 'Code'),
+  }, ring(), h('span'));
+  liveCodes.set(el, secret);
+  return el;
 }
+
+// ---------- list ----------
+
+const subtitle = (item) => (item.type === 'login' ? item.username || hostOf(item.url) || 'No username' : 'API key or secret');
 
 async function listView() {
   const tabUrl = (await currentTab())?.url || '';
-  const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search' });
-  const list = h('ul');
   const matches = (item) => item.type === 'login' && siteMatches(item.url, tabUrl);
+  const search = h('input', { type: 'search', placeholder: 'Search your vault', 'aria-label': 'Search your vault' });
+  const results = h('div');
 
   const row = (item) => {
-    const actions = item.type === 'login'
-      ? [
-          matches(item) && button('Fill', () => fill(item), 'primary'),
-          item.username && button('Copy username', () => copy(item.username, 'Username')),
-          button('Copy password', () => copy(item.password, 'Password')),
-        ]
-      : [button('Copy key', () => copy(item.password, 'Key'), 'primary')];
     const secret = otpOf(item);
-    const code = secret && h('div', { className: 'code' });
-    if (code) {
-      codeLines.set(code, secret);
-      actions.push(button('Copy code', () => copyCode(secret)));
-    }
-    return h('li', { className: matches(item) ? 'match' : '' },
-      h('div', { className: 'title', textContent: item.title }),
-      h('div', { className: 'sub', textContent: item.type === 'login' ? [item.username, hostOf(item.url)].filter(Boolean).join(' · ') : 'API key / secret' }),
-      code,
-      h('div', { className: 'actions' }, ...actions, button('Edit', () => editView(item))),
+    let quick;
+    if (matches(item)) quick = button('Fill', () => fill(item), 'primary small');
+    else quick = iconButton('copy', item.type === 'login' ? `Copy password for ${item.title}` : `Copy key ${item.title}`,
+      () => copy(item.password, item.type === 'login' ? 'Password' : 'Key'));
+    return h('li', {},
+      h('button', { type: 'button', className: 'open', onclick: () => detailView(item) },
+        monogram(item.title),
+        h('span', { className: 'text' },
+          h('span', { className: 'title', textContent: item.title }),
+          h('span', { className: 'sub', textContent: subtitle(item) }))),
+      quick,
+      secret && codeButton(secret),
     );
   };
+
+  const group = (heading, list) => list.length
+    ? [heading && h('h2', { textContent: heading }), h('ul', {}, ...list.map(row))]
+    : [];
 
   const render = () => {
     const query = search.value.trim().toLowerCase();
     const found = items
+      .filter((i) => filter === 'all' || i.type === filter)
       .filter((i) => `${i.title} ${i.username || ''} ${i.url || ''}`.toLowerCase().includes(query))
-      .sort((a, b) => matches(b) - matches(a) || a.title.localeCompare(b.title));
-    list.replaceChildren(...found.map(row));
-    refreshCodes();
+      .sort((a, b) => a.title.localeCompare(b.title));
+    const here = found.filter(matches);
+    const rest = found.filter((i) => !matches(i));
+    results.replaceChildren(...[
+      ...group('For this site', here),
+      ...group(here.length ? 'Everything else' : '', rest),
+    ].filter(Boolean));
     if (!found.length) {
-      list.append(h('p', { className: 'muted', textContent: items.length ? 'Nothing matches your search.' : 'Your vault is empty. Add a login or a key to get started.' }));
+      results.append(items.length
+        ? h('p', { className: 'empty', textContent: 'Nothing matches. Try a different search or filter.' })
+        : h('div', { className: 'empty' },
+          h('p', { textContent: 'Your vault is empty. Add your first login below, or bring your passwords with you.' }),
+          button('Import from 1Password or a browser', () => settingsView('import'))));
     }
+    refreshCodes();
   };
   search.addEventListener('input', () => { touch(); render(); });
 
-  show(
-    h('header', {},
-      h('h1', { textContent: 'KeyVault' }),
-      button('Settings', settingsView),
-      button('Lock', lockNow),
-    ),
-    h('div', { className: 'actions' },
-      button('+ Login', () => editView({ type: 'login', url: /^https?:/.test(tabUrl) ? new URL(tabUrl).origin : '' }), 'primary'),
-      button('+ API key', () => editView({ type: 'key' })),
-    ),
-    search,
-    list,
-  );
+  const tabs = h('div', { className: 'segmented', role: 'group', 'aria-label': 'Show' },
+    ...[['all', 'All'], ['login', 'Logins'], ['key', 'Keys']].map(([value, label]) => {
+      const tab = button(label, () => {
+        filter = value;
+        for (const other of tabs.children) other.setAttribute('aria-pressed', String(other === tab));
+        render();
+      });
+      tab.setAttribute('aria-pressed', String(filter === value));
+      return tab;
+    }));
+
+  screen({
+    title: 'KeyVault',
+    actions: [iconButton('settings', 'Settings', () => settingsView()), iconButton('lock', 'Lock', lockNow)],
+    body: [h('div', { className: 'find' }, search, tabs), results],
+    footer: [
+      button('Add login', () => editView({ type: 'login', url: /^https?:/.test(tabUrl) ? new URL(tabUrl).origin : '' }), 'primary'),
+      button('Add key', () => editView({ type: 'key' })),
+    ],
+  });
   render();
   search.focus();
+}
+
+// ---------- one item ----------
+
+function detailRow(label, value, actions, className = '') {
+  return h('div', { className: 'detail' },
+    h('div', { className: 'text' }, h('span', { className: 'label', textContent: label }), h('span', { className: `value ${className}`, textContent: value })),
+    ...actions);
+}
+
+async function detailView(item) {
+  const tabUrl = (await currentTab())?.url || '';
+  const isLogin = item.type === 'login';
+  const what = isLogin ? 'Password' : 'Key';
+  const secretRow = detailRow(what, '••••••••••••', [], 'secret');
+  const value = secretRow.querySelector('.value');
+  let shown = false;
+  const reveal = iconButton('eye', `Show ${what.toLowerCase()}`, () => {
+    shown = !shown;
+    value.textContent = shown ? item.password : '••••••••••••';
+    reveal.setAttribute('aria-label', `${shown ? 'Hide' : 'Show'} ${what.toLowerCase()}`);
+    reveal.setAttribute('aria-pressed', String(shown));
+    touch();
+  });
+  secretRow.append(reveal, iconButton('copy', `Copy ${what.toLowerCase()}`, () => copy(item.password, what)));
+  const secret = otpOf(item);
+  const notes = notesWithoutOtp(item.notes);
+
+  screen({
+    title: isLogin ? 'Login' : 'API key',
+    back: listView,
+    actions: [button('Edit', () => editView(item), 'quiet')],
+    body: [
+      h('div', { className: 'identity' }, monogram(item.title),
+        h('div', {}, h('h2', { textContent: item.title }), h('p', { textContent: hostOf(item.url) || (isLogin ? 'No website' : 'API key or secret') }))),
+      h('div', { className: 'sheet' },
+        item.username && detailRow('Username', item.username, [iconButton('copy', 'Copy username', () => copy(item.username, 'Username'))]),
+        secretRow,
+        secret && h('div', { className: 'detail' }, h('div', { className: 'text' }, h('span', { className: 'label', textContent: 'Authenticator code' }), codeButton(secret))),
+        notes && detailRow('Notes', notes, [], 'notes'),
+      ),
+    ],
+    footer: isLogin && siteMatches(item.url, tabUrl) ? [button('Fill on this page', () => fill(item), 'primary')] : null,
+  });
+  refreshCodes();
 }
 
 function editView(item) {
@@ -239,9 +337,9 @@ function editView(item) {
   const title = field('Name', { name: 'title', required: true, value: item.title || '', autocomplete: 'off' });
   const url = field('Website', { name: 'url', value: item.url || '', placeholder: 'github.com', autocomplete: 'off' });
   const user = field('Username or email', { name: 'username', value: item.username || '', autocomplete: 'off' });
-  const secret = field(isLogin ? 'Password' : 'Key or secret', { name: 'secret', type: 'password', required: true, value: item.password || '', autocomplete: 'new-password' });
+  const secret = field(isLogin ? 'Password' : 'Key or secret', { name: 'secret', type: 'password', required: true, value: item.password || '', autocomplete: 'new-password', className: 'secret' });
   const notes = field('Notes', { name: 'notes', value: notesWithoutOtp(item.notes) }, 'textarea');
-  const otp = field('Authenticator key (2FA, optional)', { name: 'otp', type: 'password', value: otpOf(item), placeholder: 'Setup key or otpauth:// link', autocomplete: 'off' });
+  const otp = field('Authenticator key (optional)', { name: 'otp', type: 'password', value: otpOf(item), placeholder: 'Setup key or otpauth:// link', autocomplete: 'off', className: 'secret' });
 
   const reveal = button('Show', () => {
     const hidden = secret.input.type === 'password';
@@ -255,7 +353,7 @@ function editView(item) {
   });
 
   let armed = false;
-  const remove = item.id && button('Delete', async () => {
+  const remove = item.id && button('Delete item', async () => {
     if (!armed) {
       armed = true;
       remove.textContent = 'Click again to delete for good';
@@ -263,53 +361,63 @@ function editView(item) {
     }
     await save(items.filter((i) => i.id !== item.id));
     await listView();
-  }, 'danger');
+    toast('Deleted.');
+  }, 'danger wide');
 
-  show(
-    h('header', {},
-      h('h1', { textContent: item.id ? 'Edit' : isLogin ? 'New login' : 'New API key' }),
-      button('Back', listView),
-    ),
-    form('Save', [
-      title.el,
-      isLogin && url.el,
-      isLogin && user.el,
-      h('div', { className: 'row' }, secret.el, reveal, generate),
-      isLogin && otp.el,
-      notes.el,
-    ], async () => {
-      const next = {
-        id: item.id || crypto.randomUUID(),
-        type: item.type,
-        title: title.input.value.trim(),
-        url: isLogin ? url.input.value.trim() : '',
-        username: isLogin ? user.input.value.trim() : '',
-        password: secret.input.value,
-        notes: notes.input.value,
-        otp: isLogin ? otp.input.value.trim() : '',
-      };
-      if (next.otp) parseOtp(next.otp);
-      if (!next.title) throw new Error('Give it a name.');
-      await save([...items.filter((i) => i.id !== next.id), next]);
-      await listView();
-      toast('Saved.');
-    }),
-    remove && h('p', {}, remove),
-  );
+  screen({
+    title: item.id ? 'Edit item' : isLogin ? 'New login' : 'New API key',
+    back: item.id ? () => detailView(item) : listView,
+    body: [
+      form('Save', [
+        title.el,
+        isLogin && url.el,
+        isLogin && user.el,
+        secret.el,
+        h('div', { className: 'tools' }, reveal, generate),
+        isLogin && otp.el,
+        notes.el,
+      ], async () => {
+        const next = {
+          id: item.id || crypto.randomUUID(),
+          type: item.type,
+          title: title.input.value.trim(),
+          url: isLogin ? url.input.value.trim() : '',
+          username: isLogin ? user.input.value.trim() : '',
+          password: secret.input.value,
+          notes: notes.input.value,
+          otp: isLogin ? otp.input.value.trim() : '',
+        };
+        if (next.otp) parseOtp(next.otp);
+        if (!next.title) throw new Error('Give it a name.');
+        await save([...items.filter((i) => i.id !== next.id), next]);
+        await listView();
+        toast('Saved.');
+      }),
+      remove,
+    ],
+  });
   title.input.focus();
 }
 
+// ---------- settings ----------
+
+function section(title, ...children) {
+  return h('details', {}, h('summary', { textContent: title }), h('div', { className: 'inside' }, ...children));
+}
+
+const note = (text) => h('p', { className: 'hint', textContent: text });
+
 function restoreForm() {
-  const file = field('Backup file', { type: 'file', accept: '.json,application/json', required: true });
-  const master = password("The backup's master password", 'backup', 'off');
-  return form('Restore backup', [file.el, master.el], async () => {
+  const file = field('Export file', { type: 'file', accept: '.json,application/json', required: true });
+  const master = password("The file's master password", 'backup', 'off');
+  return form('Restore', [file.el, master.el], async () => {
     const chosen = file.input.files[0];
-    if (!chosen) throw new Error('Choose a backup file.');
+    if (!chosen) throw new Error('Choose an export file.');
     const vault = parseVaultFile(await chosen.text());
     const opened = await openVault(vault, master.input.value);
     await chrome.storage.local.set({ vault });
     await unlocked(opened.key, opened.items);
-    toast('Backup restored.');
+    toast('Vault restored.');
   });
 }
 
@@ -331,14 +439,24 @@ function importForm() {
   });
 }
 
-async function exportBackup() {
-  const blob = new Blob([JSON.stringify(await loadVault())], { type: 'application/json' });
-  const link = h('a', { href: URL.createObjectURL(blob), download: `keyvault-backup-${new Date().toISOString().slice(0, 10)}.json` });
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+function exportForm() {
+  const master = password('Confirm your master password', 'export', 'off');
+  return form('Export all credentials', [master.el], async () => {
+    if (!(await sessionKey())) return lockNow();
+    const { text, count } = await exportVault(await loadVault(), master.input.value);
+    const link = h('a', {
+      href: URL.createObjectURL(new Blob([text], { type: 'application/json' })),
+      download: `keyvault-backup-${new Date().toISOString().slice(0, 10)}.json`,
+    });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    master.input.value = '';
+    await touch();
+    toast(`Exported ${count} ${count === 1 ? 'item' : 'items'}, encrypted.`);
+  });
 }
 
-async function settingsView() {
+async function settingsView(open = 'export') {
   const minutes = h('select', {
     onchange: async () => {
       await chrome.storage.local.set({ minutes: Number(minutes.value) });
@@ -352,29 +470,38 @@ async function settingsView() {
   const next = password('New master password', 'next', 'new-password');
   const again = password('Type the new one again', 'again', 'new-password');
 
-  show(
-    h('header', {}, h('h1', { textContent: 'Settings' }), button('Back', listView)),
-    h('label', {}, 'Lock automatically after', minutes),
-    h('h2', { textContent: 'Backup' }),
-    h('p', { className: 'muted', textContent: 'The backup file is encrypted with your master password. Keep a copy on a USB stick. If you remove the extension, the vault is erased.' }),
-    button('Download backup', exportBackup, 'wide'),
-    h('h2', { textContent: 'Import from 1Password or a browser' }),
-    h('p', {}, button('Open in a full tab', () => chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') }))),
-    h('p', { className: 'muted', textContent: 'Use a full tab if choosing a file closes this window. A CSV file is not encrypted, so delete it after importing.' }),
-    importForm(),
-    h('h2', { textContent: 'Restore (replaces everything in this vault)' }),
-    restoreForm(),
-    h('h2', { textContent: 'Change master password' }),
-    form('Change password', [old.el, next.el, again.el], async () => {
-      await openVault(await loadVault(), old.input.value);
-      if (next.input.value.length < MIN_MASTER) throw new Error(`Use at least ${MIN_MASTER} characters.`);
-      if (next.input.value !== again.input.value) throw new Error("The new passwords don't match.");
-      const created = await createVault(next.input.value, items);
-      await chrome.storage.local.set({ vault: created.vault });
-      await unlocked(created.key, items);
-      toast('Master password changed. Download a new backup.');
-    }),
-  );
+  const sections = {
+    export: section('Export',
+      note('Saves every login, key and authenticator key into one encrypted file. It can only be opened with your master password. Nothing readable is written.'),
+      exportForm()),
+    import: section('Import from 1Password or a browser',
+      note('A CSV file is not encrypted, so delete it after importing. If choosing a file closes this window, use a full tab.'),
+      button('Open in a full tab', () => chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') }), 'wide'),
+      importForm()),
+    restore: section('Restore from an export file',
+      note('Replaces everything in this vault.'),
+      restoreForm()),
+    master: section('Change master password',
+      form('Change password', [old.el, next.el, again.el], async () => {
+        await openVault(await loadVault(), old.input.value);
+        if (next.input.value.length < MIN_MASTER) throw new Error(`Use at least ${MIN_MASTER} characters.`);
+        if (next.input.value !== again.input.value) throw new Error("The new passwords don't match.");
+        const created = await createVault(next.input.value, items);
+        await chrome.storage.local.set({ vault: created.vault });
+        await unlocked(created.key, items);
+        toast('Master password changed. Export a new file.');
+      })),
+  };
+  sections[open].open = true;
+
+  screen({
+    title: 'Settings',
+    back: listView,
+    body: [
+      h('label', { className: 'inline' }, h('span', { textContent: 'Lock automatically after' }), minutes),
+      ...Object.values(sections),
+    ],
+  });
 }
 
 async function start() {

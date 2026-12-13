@@ -43,10 +43,10 @@ export async function sealVault(vault, key, items) {
   return { version: vault.version, iterations: vault.iterations, salt: vault.salt, iv: toBase64(iv), data: toBase64(data) };
 }
 
-export async function createVault(password, items = []) {
+export async function createVault(password, items = [], iterations = ITERATIONS) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  const head = { version: 1, iterations: ITERATIONS, salt: toBase64(salt) };
-  const key = await deriveKey(password, salt, ITERATIONS);
+  const head = { version: 1, iterations, salt: toBase64(salt) };
+  const key = await deriveKey(password, salt, iterations);
   return { vault: await sealVault(head, key, items), key };
 }
 
