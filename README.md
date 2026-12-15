@@ -13,7 +13,7 @@ A password, API key and payment card vault that lives in your browser. Everythin
 ## Use
 
 - **First time:** create a master password (10+ characters). If you forget it, your data cannot be recovered.
-- **Add:** `+ Login` for website accounts, `+ API key` for keys and tokens.
+- **Add:** `+ Login` for website accounts, `Add key` for keys, tokens and key files.
 - **Save while you sign in:** sign in to any site as usual. A **Save login?** card appears at the top right. If the password changed, it offers to update the saved one.
 - **Sign in to a saved site:** click the username or password box and pick your account from the dropdown. You can also click KeyVault (or press `Ctrl+Shift+L`) and click **Fill**. Accounts are only offered when the site matches exactly, which protects you from fake look-alike pages.
 - **Using 1Password or another manager too?** Their dropdowns will overlap with this one. Turn one of them off, including the browser's own "Offer to save passwords" setting.
@@ -21,6 +21,13 @@ A password, API key and payment card vault that lives in your browser. Everythin
 - **Lock:** automatic after 5 minutes (changeable), when your screen locks, and when the browser closes.
 - **Export:** Settings → Export, confirm your master password, then **Export all credentials**. The file is encrypted and needs that password to open. Do this after adding anything important. Removing the extension erases the vault.
 - **Restore:** on a new PC, choose **Restore from an export file** on the first screen.
+
+## Key files
+
+- **Add one:** `Add key` (or edit a key) and choose a file under **Key file**, such as a `.pem`, `.p12`, SSH key or service-account JSON. The limit is 256 KB. You can type a key as well, or leave it empty.
+- **Get it back:** open the item and press **Download**. The downloaded copy is **not encrypted**, so delete it when you are done.
+- Files are encrypted in the vault and included in the export file.
+- Saving a file here does not delete the original from your PC.
 
 ## Authenticator (2FA) codes
 

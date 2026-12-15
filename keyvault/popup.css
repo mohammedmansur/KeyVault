@@ -168,3 +168,4 @@ summary { padding: 11px 14px; font-weight: 600; cursor: pointer; }
   text-align: center;
 }
 #toast:empty { display: none; }
+form .sheet { margin-bottom: 12px; }

@@ -10,6 +10,7 @@ import { h, icon, dial, ring, monogram } from './lib/dom.js';
 import { cleanCard, maskedNumber, groupedNumber, cardFillAllowed } from './lib/cards.js';
 import { pinMatches, afterPinAttempt, PIN_MIN, PIN_MAX, MAX_WRONG_PINS } from './lib/pin.js';
 import { fillCard } from './lib/fillcard.js';
+import { packFile, unpackFile, sizeLabel, checkKeyContent } from './lib/keyfile.js';
 
 const MIN_MASTER = 10;
 const app = document.getElementById('app');
@@ -216,7 +217,8 @@ function codeButton(secret) {
 
 const subtitle = (item) => {
   if (item.type === 'login') return item.username || hostOf(item.url) || 'No username';
-  return item.type === 'card' ? maskedNumber(item.number) : 'API key or secret';
+  if (item.type === 'card') return maskedNumber(item.number);
+  return item.file ? item.file.name : 'API key or secret';
 };
 
 async function listView() {
@@ -230,6 +232,7 @@ async function listView() {
     let quick;
     if (matches(item)) quick = button('Fill', () => fill(item), 'primary small');
     else if (item.type === 'card') quick = null; // a card is never used without its PIN
+    else if (!item.password) quick = null; // only a file, nothing to copy
     else quick = iconButton('copy', item.type === 'login' ? `Copy password for ${item.title}` : `Copy key ${item.title}`,
       () => copy(item.password, item.type === 'login' ? 'Password' : 'Key'));
     return h('li', {},
@@ -251,7 +254,7 @@ async function listView() {
     const query = search.value.trim().toLowerCase();
     const found = items
       .filter((i) => filter === 'all' || i.type === filter)
-      .filter((i) => `${i.title} ${i.username || ''} ${i.url || ''}`.toLowerCase().includes(query))
+      .filter((i) => `${i.title} ${i.username || ''} ${i.url || ''} ${i.file?.name || ''}`.toLowerCase().includes(query))
       .sort((a, b) => a.title.localeCompare(b.title));
     const here = found.filter(matches);
     const rest = found.filter((i) => !matches(i));
@@ -297,6 +300,18 @@ async function listView() {
 
 // ---------- one item ----------
 
+// Saves a copy of a stored key file to disk. That copy is not encrypted.
+async function download(file) {
+  const link = h('a', {
+    href: URL.createObjectURL(new Blob([unpackFile(file)], { type: 'application/octet-stream' })),
+    download: file.name,
+  });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  await touch();
+  toast('Downloaded. That copy is not encrypted, so delete it when you are done.');
+}
+
 function detailRow(label, value, actions, className = '') {
   return h('div', { className: 'detail' },
     h('div', { className: 'text' }, h('span', { className: 'label', textContent: label }), h('span', { className: `value ${className}`, textContent: value })),
@@ -331,7 +346,9 @@ async function detailView(item) {
         h('div', {}, h('h2', { textContent: item.title }), h('p', { textContent: hostOf(item.url) || (isLogin ? 'No website' : 'API key or secret') }))),
       h('div', { className: 'sheet' },
         item.username && detailRow('Username', item.username, [iconButton('copy', 'Copy username', () => copy(item.username, 'Username'))]),
-        secretRow,
+        item.password && secretRow,
+        item.file && detailRow('Key file', `${item.file.name} (${sizeLabel(item.file.size)})`,
+          [button('Download', () => download(item.file), 'small')]),
         secret && h('div', { className: 'detail' }, h('div', { className: 'text' }, h('span', { className: 'label', textContent: 'Authenticator code' }), codeButton(secret))),
         notes && detailRow('Notes', notes, [], 'notes'),
       ),
@@ -347,7 +364,7 @@ function editView(item) {
   const title = field('Name', { name: 'title', required: true, value: item.title || '', autocomplete: 'off' });
   const url = field('Website', { name: 'url', value: item.url || '', placeholder: 'github.com', autocomplete: 'off' });
   const user = field('Username or email', { name: 'username', value: item.username || '', autocomplete: 'off' });
-  const secret = field(isLogin ? 'Password' : 'Key or secret', { name: 'secret', type: 'password', required: true, value: item.password || '', autocomplete: 'new-password', className: 'secret' });
+  const secret = field(isLogin ? 'Password' : 'Key or secret', { name: 'secret', type: 'password', required: isLogin, value: item.password || '', autocomplete: 'new-password', className: 'secret' });
   const notes = field('Notes', { name: 'notes', value: notesWithoutOtp(item.notes) }, 'textarea');
   const otp = field('Authenticator key (optional)', { name: 'otp', type: 'password', value: otpOf(item), placeholder: 'Setup key or otpauth:// link', autocomplete: 'off', className: 'secret' });
 
@@ -364,6 +381,14 @@ function editView(item) {
 
   const remove = deleteButton(item);
 
+  // A Key item can also hold a file. `kept` is the one already saved.
+  let kept = item.file || null;
+  const chooser = !isLogin && field('Key file (optional)', { type: 'file', name: 'file' });
+  const current = kept && detailRow('Saved file', `${kept.name} (${sizeLabel(kept.size)})`, [button('Remove', () => {
+    kept = null;
+    current.remove();
+  }, 'small')]);
+
   screen({
     title: item.id ? 'Edit item' : isLogin ? 'New login' : 'New API key',
     back: item.id ? () => detailView(item) : listView,
@@ -375,8 +400,14 @@ function editView(item) {
         secret.el,
         h('div', { className: 'tools' }, reveal, generate),
         isLogin && otp.el,
+        current && h('div', { className: 'sheet' }, current),
+        chooser && chooser.el,
+        chooser && note('Up to 256 KB. If choosing a file closes this window, open KeyVault in a full tab from Settings → Import.'),
         notes.el,
       ], async () => {
+        const chosen = chooser && chooser.input.files[0];
+        const file = chosen ? await packFile(chosen) : kept;
+        if (!isLogin) checkKeyContent(secret.input.value, file);
         const next = {
           id: item.id || crypto.randomUUID(),
           type: item.type,
@@ -386,6 +417,7 @@ function editView(item) {
           password: secret.input.value,
           notes: notes.input.value,
           otp: isLogin ? otp.input.value.trim() : '',
+          ...(file && { file }),
         };
         if (next.otp) parseOtp(next.otp);
         if (!next.title) throw new Error('Give it a name.');
