@@ -4,6 +4,7 @@ import { siteMatches, hostOf } from './lib/url.js';
 import { generatePassword } from './lib/generator.js';
 import { fillLogin } from './lib/fill.js';
 import { importCsv } from './lib/import.js';
+import { mergeItems } from './lib/merge.js';
 import { exportVault } from './lib/backup.js';
 import { otpOf, notesWithoutOtp, parseOtp, totpCode } from './lib/totp.js';
 import { h, icon, dial, ring, monogram } from './lib/dom.js';
@@ -626,6 +627,25 @@ function restoreForm() {
   });
 }
 
+// Adds what's in another PC's export file without replacing this vault.
+function mergeForm() {
+  const file = field('Export file', { type: 'file', accept: '.json,application/json', required: true });
+  const master = password("The file's master password", 'merge', 'off');
+  return form('Merge into this vault', [file.el, master.el], async () => {
+    const chosen = file.input.files[0];
+    if (!chosen) throw new Error('Choose an export file.');
+    const opened = await openVault(parseVaultFile(await chosen.text()), master.input.value);
+    const { items: merged, added, changed, same } = mergeItems(items, opened.items);
+    await save(merged);
+    await listView();
+    const notes = [
+      changed && `${changed} differed, so both are kept (marked "from file")`,
+      same && `${same} already there`,
+    ].filter(Boolean).join(', ');
+    toast(`Added ${added}${notes ? `; ${notes}` : ''}.`);
+  });
+}
+
 function importForm() {
   const file = field('CSV file from 1Password or your browser', { type: 'file', accept: '.csv,text/csv', required: true });
   return form('Import passwords', [file.el], async () => {
@@ -684,8 +704,12 @@ async function settingsView(open = 'export') {
       button('Open in a full tab', () => chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') }), 'wide'),
       importForm()),
     restore: section('Restore from an export file',
-      note('Replaces everything in this vault.'),
+      note('Replaces everything in this vault. To keep what is here, use Merge instead.'),
       restoreForm()),
+    merge: section('Merge an export file',
+      note('Adds the items from a file to this vault. Nothing here is removed or overwritten, and your master password stays the same. If choosing a file closes this window, use a full tab.'),
+      button('Open in a full tab', () => chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') }), 'wide'),
+      mergeForm()),
     master: section('Change master password',
       form('Change password', [old.el, next.el, again.el], async () => {
         await openVault(await loadVault(), old.input.value);

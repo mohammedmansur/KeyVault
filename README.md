@@ -22,6 +22,13 @@ A password, API key and payment card vault that lives in your browser. Everythin
 - **Export:** Settings → Export, confirm your master password, then **Export all credentials**. The file is encrypted and needs that password to open. Do this after adding anything important. Removing the extension erases the vault.
 - **Restore:** on a new PC, choose **Restore from an export file** on the first screen.
 
+## Two PCs
+
+- **Merge (keeps both):** export on one PC, then on the other choose **Settings → Merge an export file** and enter the file's master password. New items are added and identical ones skipped. An item that differs is kept twice, the file's version marked **(from file)**, so you can delete the one you don't want.
+- **Restore (replaces):** wipes the vault and puts in only what's in the file.
+- Merge does not carry deletions across: something you deleted on one PC comes back if the other PC's file still has it.
+- Both PCs need the same version of KeyVault.
+
 ## Key files
 
 - **Add one:** `Add key` (or edit a key) and choose a file under **Key file**, such as a `.pem`, `.p12`, SSH key or service-account JSON. The limit is 256 KB. You can type a key as well, or leave it empty.
