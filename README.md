@@ -1,6 +1,6 @@
 # KeyVault
 
-A password and API key vault that lives in your browser. Everything is encrypted on your PC. Nothing is sent anywhere.
+A password, API key and payment card vault that lives in your browser. Everything is encrypted on your PC. Nothing is sent anywhere.
 
 ## Install (Chrome or Edge)
 
@@ -29,6 +29,15 @@ A password and API key vault that lives in your browser. Everything is encrypted
 - **Check it works** by signing in once with KeyVault's code before you remove it from your old app. Keep the website's recovery codes somewhere safe.
 - Keeping the password and the code in one vault is convenient, but anyone who opens the vault has both. For your most important accounts, keep the code in a separate app on your phone.
 - QR code scanning and Steam codes aren't supported. Your PC clock must be correct.
+
+## Payment cards
+
+- **Add one:** `Add card`, then enter a name for the card, the name on it, the number, expiry (MM/YY), CVC and a PIN of 4 to 12 digits.
+- **The PIN is asked every time** you fill, copy, show or edit the card. Three wrong PINs in a row lock the vault until you enter your master password. Forgot a PIN? Choose **Forgot PIN?** and enter your master password to set a new one.
+- **Fill:** open the card in KeyVault, enter the PIN, press **Fill on this page**. It fills the card boxes you can see on the page, and only on secure (https) pages. Many checkouts show the card boxes inside the payment company's own frame; KeyVault can't fill those, so use the copy buttons.
+- Cards are never offered in dropdowns on websites, and KeyVault never offers to save a card for you. Add cards by hand.
+- The PIN keeps someone from using your card while your vault is open. It is not strong protection on its own (the master password is). Don't use your bank card's real PIN.
+- Cards are included in the encrypted export file.
 
 ## Move from 1Password
 

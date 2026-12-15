@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>KeyVault card fill test page</title>
+  <style>
+    body { font: 16px system-ui; max-width: 420px; margin: 40px auto; }
+    label { display: block; margin: 10px 0; }
+    input { display: block; width: 100%; padding: 8px; }
+    .faint { opacity: 0; }
+    .flat { width: 0; height: 0; padding: 0; border: 0; }
+    .away { position: absolute; left: -9999px; }
+  </style>
+</head>
+<body>
+  <h1>Test checkout</h1>
+  <p>Fill should put values in the visible boxes only. The three hidden decoys below must stay empty (inspect them in DevTools).</p>
+  <form onsubmit="return false">
+    <label>Name on card <input autocomplete="cc-name"></label>
+    <label>Card number <input autocomplete="cc-number"></label>
+    <label>Expiry <input autocomplete="cc-exp" placeholder="MM / YY"></label>
+    <label>CVC <input autocomplete="cc-csc"></label>
+    <input class="faint" name="decoy-faint-cvc" autocomplete="cc-csc">
+    <input class="flat" name="decoy-flat-expiry" autocomplete="cc-exp">
+    <input class="away" name="decoy-away-name" autocomplete="cc-name">
+  </form>
+</body>
+</html>

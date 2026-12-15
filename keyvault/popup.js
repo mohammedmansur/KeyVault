@@ -7,6 +7,9 @@ import { importCsv } from './lib/import.js';
 import { exportVault } from './lib/backup.js';
 import { otpOf, notesWithoutOtp, parseOtp, totpCode } from './lib/totp.js';
 import { h, icon, dial, ring, monogram } from './lib/dom.js';
+import { cleanCard, maskedNumber, groupedNumber, cardFillAllowed } from './lib/cards.js';
+import { pinMatches, afterPinAttempt, PIN_MIN, PIN_MAX, MAX_WRONG_PINS } from './lib/pin.js';
+import { fillCard } from './lib/fillcard.js';
 
 const MIN_MASTER = 10;
 const app = document.getElementById('app');
@@ -211,7 +214,10 @@ function codeButton(secret) {
 
 // ---------- list ----------
 
-const subtitle = (item) => (item.type === 'login' ? item.username || hostOf(item.url) || 'No username' : 'API key or secret');
+const subtitle = (item) => {
+  if (item.type === 'login') return item.username || hostOf(item.url) || 'No username';
+  return item.type === 'card' ? maskedNumber(item.number) : 'API key or secret';
+};
 
 async function listView() {
   const tabUrl = (await currentTab())?.url || '';
@@ -223,6 +229,7 @@ async function listView() {
     const secret = otpOf(item);
     let quick;
     if (matches(item)) quick = button('Fill', () => fill(item), 'primary small');
+    else if (item.type === 'card') quick = null; // a card is never used without its PIN
     else quick = iconButton('copy', item.type === 'login' ? `Copy password for ${item.title}` : `Copy key ${item.title}`,
       () => copy(item.password, item.type === 'login' ? 'Password' : 'Key'));
     return h('li', {},
@@ -264,7 +271,7 @@ async function listView() {
   search.addEventListener('input', () => { touch(); render(); });
 
   const tabs = h('div', { className: 'segmented', role: 'group', 'aria-label': 'Show' },
-    ...[['all', 'All'], ['login', 'Logins'], ['key', 'Keys']].map(([value, label]) => {
+    ...[['all', 'All'], ['login', 'Logins'], ['key', 'Keys'], ['card', 'Cards']].map(([value, label]) => {
       const tab = button(label, () => {
         filter = value;
         for (const other of tabs.children) other.setAttribute('aria-pressed', String(other === tab));
@@ -281,6 +288,7 @@ async function listView() {
     footer: [
       button('Add login', () => editView({ type: 'login', url: /^https?:/.test(tabUrl) ? new URL(tabUrl).origin : '' }), 'primary'),
       button('Add key', () => editView({ type: 'key' })),
+      button('Add card', () => editView({ type: 'card' })),
     ],
   });
   render();
@@ -296,6 +304,7 @@ function detailRow(label, value, actions, className = '') {
 }
 
 async function detailView(item) {
+  if (item.type === 'card') return cardView(item);
   const tabUrl = (await currentTab())?.url || '';
   const isLogin = item.type === 'login';
   const what = isLogin ? 'Password' : 'Key';
@@ -333,6 +342,7 @@ async function detailView(item) {
 }
 
 function editView(item) {
+  if (item.type === 'card') return cardEditView(item);
   const isLogin = item.type === 'login';
   const title = field('Name', { name: 'title', required: true, value: item.title || '', autocomplete: 'off' });
   const url = field('Website', { name: 'url', value: item.url || '', placeholder: 'github.com', autocomplete: 'off' });
@@ -352,17 +362,7 @@ function editView(item) {
     reveal.textContent = 'Hide';
   });
 
-  let armed = false;
-  const remove = item.id && button('Delete item', async () => {
-    if (!armed) {
-      armed = true;
-      remove.textContent = 'Click again to delete for good';
-      return;
-    }
-    await save(items.filter((i) => i.id !== item.id));
-    await listView();
-    toast('Deleted.');
-  }, 'danger wide');
+  const remove = deleteButton(item);
 
   screen({
     title: item.id ? 'Edit item' : isLogin ? 'New login' : 'New API key',
@@ -394,6 +394,179 @@ function editView(item) {
         toast('Saved.');
       }),
       remove,
+    ],
+  });
+  title.input.focus();
+}
+
+// ---------- cards ----------
+
+function deleteButton(item) {
+  if (!item.id) return null;
+  let armed = false;
+  const remove = button('Delete item', async () => {
+    if (!armed) {
+      armed = true;
+      remove.textContent = 'Click again to delete for good';
+      return;
+    }
+    await save(items.filter((i) => i.id !== item.id));
+    await listView();
+    toast('Deleted.');
+  }, 'danger wide');
+  return remove;
+}
+
+// Every use of a card goes through here: asks for the PIN each time, and
+// three wrong PINs in a row lock the vault. The PIN is only ever typed in this window.
+function withPin(card, purpose, next) {
+  const pin = field('PIN', { type: 'password', name: 'pin', inputMode: 'numeric', maxLength: PIN_MAX, autocomplete: 'off', required: true, className: 'secret' });
+  screen({
+    title: 'Enter PIN',
+    back: () => cardView(card),
+    body: [
+      h('p', { className: 'hint', textContent: `Enter the PIN for ${card.title} to ${purpose}.` }),
+      form('Continue', [pin.el], async () => {
+        if (!(await sessionKey())) return lockNow();
+        // Wrong guesses are counted per card, so a right PIN on one card can't reset another's count.
+        const { pinWrong = {} } = await chrome.storage.session.get('pinWrong');
+        const result = afterPinAttempt(pinWrong[card.id] || 0, pinMatches(card, pin.input.value));
+        if (result.lock) {
+          await lockNow();
+          return toast('Too many wrong PINs. The vault is locked.');
+        }
+        if (result.wrong) {
+          await chrome.storage.session.set({ pinWrong: { ...pinWrong, [card.id]: result.wrong } });
+          pin.input.value = '';
+          const left = MAX_WRONG_PINS - result.wrong;
+          throw new Error(`Wrong PIN. ${left} ${left === 1 ? 'try' : 'tries'} left before the vault locks.`);
+        }
+        await clearWrongPins(card);
+        await next();
+      }),
+      button('Forgot PIN?', () => forgotPinView(card), 'quiet wide'),
+    ],
+  });
+  pin.input.focus();
+}
+
+async function clearWrongPins(card) {
+  const { pinWrong = {} } = await chrome.storage.session.get('pinWrong');
+  delete pinWrong[card.id];
+  await chrome.storage.session.set({ pinWrong });
+}
+
+function forgotPinView(card) {
+  const master = password('Master password', 'master', 'current-password');
+  screen({
+    title: 'Reset PIN',
+    back: () => cardView(card),
+    body: [
+      h('p', { className: 'hint', textContent: 'Enter your master password to choose a new PIN for this card.' }),
+      form('Continue', [master.el], async () => {
+        await openVault(await loadVault(), master.input.value);
+        await clearWrongPins(card);
+        await touch();
+        cardEditView(card);
+      }),
+    ],
+  });
+  master.input.focus();
+}
+
+async function fillCardNow(card) {
+  if (!(await sessionKey())) return lockNow();
+  const tab = await currentTab();
+  if (!cardFillAllowed(tab?.url)) return toast('KeyVault only fills a card into secure (https) pages. Use the copy buttons.');
+  try {
+    const [{ result }] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: fillCard,
+      args: [{ holder: card.holder, number: card.number, expiry: card.expiry, cvc: card.cvc }, new URL(tab.url).origin],
+    });
+    await touch();
+    toast({
+      filled: 'Filled.',
+      partial: 'Filled some boxes. Use the copy buttons for the rest.',
+      'no-fields': 'No card boxes found. Use the copy buttons.',
+      moved: 'The page changed. Try again.',
+    }[result]);
+  } catch {
+    toast("Chrome doesn't allow filling this page. Use the copy buttons.");
+  }
+}
+
+function cardView(item, shown = {}) {
+  const secretRow = (label, key, value, shownValue, what) => {
+    const row = detailRow(label, shown[key] ? shownValue : value, [], 'secret');
+    const eye = iconButton('eye', `${shown[key] ? 'Hide' : 'Show'} ${what}`, () => (shown[key]
+      ? cardView(item, { ...shown, [key]: false })
+      : withPin(item, `show the ${what}`, () => cardView(item, { ...shown, [key]: true }))));
+    eye.setAttribute('aria-pressed', String(!!shown[key]));
+    row.append(eye, iconButton('copy', `Copy ${what}`, () => withPin(item, `copy the ${what}`, async () => {
+      await copy(item[key], what[0].toUpperCase() + what.slice(1));
+      cardView(item, shown);
+    })));
+    return row;
+  };
+
+  screen({
+    title: 'Card',
+    back: listView,
+    actions: [button('Edit', () => withPin(item, 'edit it', () => cardEditView(item)), 'quiet')],
+    body: [
+      h('div', { className: 'identity' }, monogram(item.title),
+        h('div', {}, h('h2', { textContent: item.title }), h('p', { textContent: maskedNumber(item.number) }))),
+      h('div', { className: 'sheet' },
+        item.holder && detailRow('Name on card', item.holder, []),
+        detailRow('Expires', item.expiry, []),
+        secretRow('Card number', 'number', maskedNumber(item.number), groupedNumber(item.number), 'number'),
+        secretRow('CVC', 'cvc', '•••', item.cvc, 'CVC'),
+      ),
+    ],
+    footer: [button('Fill on this page', () => withPin(item, 'fill the form', async () => {
+      await fillCardNow(item);
+      if (key) cardView(item);
+    }), 'primary')],
+  });
+}
+
+function cardEditView(item) {
+  const title = field('Card name', { name: 'title', required: true, value: item.title || '', placeholder: 'Personal Visa', autocomplete: 'off' });
+  const holder = field('Name on card', { name: 'holder', value: item.holder || '', autocomplete: 'off' });
+  const number = field('Card number', { name: 'number', type: 'password', required: true, value: item.number || '', autocomplete: 'off', inputMode: 'numeric', className: 'secret' });
+  const expiry = field('Expiry (MM/YY)', { name: 'expiry', required: true, value: item.expiry || '', placeholder: '08/28', autocomplete: 'off' });
+  const cvc = field('CVC', { name: 'cvc', type: 'password', required: true, value: item.cvc || '', autocomplete: 'off', inputMode: 'numeric', maxLength: 4, className: 'secret' });
+  const pin = field(`PIN (${PIN_MIN} to ${PIN_MAX} digits)`, { name: 'pin', type: 'password', required: true, value: item.pin || '', autocomplete: 'off', inputMode: 'numeric', maxLength: PIN_MAX, className: 'secret' });
+
+  const reveal = button('Show', () => {
+    const hidden = number.input.type === 'password';
+    for (const box of [number, cvc, pin]) box.input.type = hidden ? 'text' : 'password';
+    reveal.textContent = hidden ? 'Hide' : 'Show';
+  });
+
+  screen({
+    title: item.id ? 'Edit card' : 'New card',
+    back: item.id ? () => cardView(item) : listView,
+    body: [
+      form('Save', [
+        title.el, holder.el, number.el, expiry.el, cvc.el, pin.el,
+        h('div', { className: 'tools' }, reveal),
+        h('p', { className: 'hint', textContent: "The PIN is asked every time you use this card. Don't reuse your bank card's PIN." }),
+      ], async () => {
+        const next = cleanCard({
+          title: title.input.value,
+          holder: holder.input.value,
+          number: number.input.value,
+          expiry: expiry.input.value,
+          cvc: cvc.input.value,
+          pin: pin.input.value,
+        }, item);
+        await save([...items.filter((i) => i.id !== next.id), next]);
+        await listView();
+        toast('Saved.');
+      }),
+      deleteButton(item),
     ],
   });
   title.input.focus();
