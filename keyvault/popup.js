@@ -11,6 +11,7 @@ import { h, icon, dial, ring, monogram } from './lib/dom.js';
 import { cleanCard, maskedNumber, groupedNumber, cardFillAllowed } from './lib/cards.js';
 import { pinMatches, afterPinAttempt, PIN_MIN, PIN_MAX, MAX_WRONG_PINS } from './lib/pin.js';
 import { fillCard } from './lib/fillcard.js';
+import { formatNumber, formatExpiry, formatAsYouType } from './lib/cardformat.js';
 import { packFile, unpackFile, sizeLabel, checkKeyContent } from './lib/keyfile.js';
 
 const MIN_MASTER = 10;
@@ -567,23 +568,41 @@ function cardView(item, shown = {}) {
 function cardEditView(item) {
   const title = field('Card name', { name: 'title', required: true, value: item.title || '', placeholder: 'Personal Visa', autocomplete: 'off' });
   const holder = field('Name on card', { name: 'holder', value: item.holder || '', autocomplete: 'off' });
-  const number = field('Card number', { name: 'number', type: 'password', required: true, value: item.number || '', autocomplete: 'off', inputMode: 'numeric', className: 'secret' });
-  const expiry = field('Expiry (MM/YY)', { name: 'expiry', required: true, value: item.expiry || '', placeholder: '08/28', autocomplete: 'off' });
+  const number = field('Card number', { name: 'number', required: true, value: item.number || '', placeholder: '1234 5678 9012 3456', autocomplete: 'off', inputMode: 'numeric', className: 'secret' });
+  const expiry = field('Expiry (MM/YY)', { name: 'expiry', required: true, value: item.expiry || '', placeholder: 'MM/YY', autocomplete: 'off', inputMode: 'numeric' });
   const cvc = field('CVC', { name: 'cvc', type: 'password', required: true, value: item.cvc || '', autocomplete: 'off', inputMode: 'numeric', maxLength: 4, className: 'secret' });
   const pin = field(`PIN (${PIN_MIN} to ${PIN_MAX} digits)`, { name: 'pin', type: 'password', required: true, value: item.pin || '', autocomplete: 'off', inputMode: 'numeric', maxLength: PIN_MAX, className: 'secret' });
 
-  const reveal = button('Show', () => {
-    const hidden = number.input.type === 'password';
-    for (const box of [number, cvc, pin]) box.input.type = hidden ? 'text' : 'password';
-    reveal.textContent = hidden ? 'Hide' : 'Show';
+  formatAsYouType(number.input, formatNumber);
+  formatAsYouType(expiry.input, formatExpiry);
+  cvc.input.addEventListener('input', () => { cvc.input.value = cvc.input.value.replace(/\D/g, ''); });
+
+  // A picture of the card that fills in as you type.
+  const face = { name: h('span'), number: h('span', { className: 'digits' }), holder: h('span'), expiry: h('span') };
+  const card = h('div', { className: 'cardface', 'aria-hidden': 'true' },
+    face.name, h('span', { className: 'chip' }), face.number, h('div', {}, face.holder, face.expiry));
+  const paint = () => {
+    face.name.textContent = title.input.value || 'Card name';
+    face.number.textContent = number.input.value || '•••• •••• •••• ••••';
+    face.holder.textContent = holder.input.value || 'Name on card';
+    face.expiry.textContent = expiry.input.value || 'MM/YY';
+  };
+  for (const box of [title, holder, number, expiry]) box.input.addEventListener('input', paint);
+  paint();
+
+  const reveal = button('Show CVC and PIN', () => {
+    const hidden = cvc.input.type === 'password';
+    for (const box of [cvc, pin]) box.input.type = hidden ? 'text' : 'password';
+    reveal.textContent = hidden ? 'Hide CVC and PIN' : 'Show CVC and PIN';
   });
 
   screen({
     title: item.id ? 'Edit card' : 'New card',
     back: item.id ? () => cardView(item) : listView,
     body: [
+      card,
       form('Save', [
-        title.el, holder.el, number.el, expiry.el, cvc.el, pin.el,
+        title.el, holder.el, number.el, h('div', { className: 'pair' }, expiry.el, cvc.el), pin.el,
         h('div', { className: 'tools' }, reveal),
         h('p', { className: 'hint', textContent: "The PIN is asked every time you use this card. Don't reuse your bank card's PIN." }),
       ], async () => {

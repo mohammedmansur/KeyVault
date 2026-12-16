@@ -1,6 +1,7 @@
 // Rules for saved payment cards: tidy up what was typed, refuse what can't be right.
 
 import { isValidPin, PIN_MIN, PIN_MAX } from './pin.js';
+import { formatNumber } from './cardformat.js';
 
 const digitsOnly = (text) => String(text ?? '').replace(/\D/g, '');
 
@@ -60,4 +61,4 @@ export function cardFillAllowed(url) {
 
 export const lastFour = (number) => String(number).slice(-4);
 export const maskedNumber = (number) => `•••• ${lastFour(number)}`;
-export const groupedNumber = (number) => String(number).replace(/(\d{4})(?=\d)/g, '$1 ');
+export const groupedNumber = formatNumber;
