@@ -2,20 +2,20 @@
 // Nothing is ever removed or overwritten.
 
 // Two items are the same when everything but the id matches. Empty fields don't count.
-const contents = (item) => JSON.stringify(item, (name, value) => {
+export const contents = (item) => JSON.stringify(item, (name, value) => {
   if (name === 'id' || value === '') return undefined;
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
   return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)));
 });
 
-export function mergeItems(existing, incoming, newId = () => crypto.randomUUID()) {
+export function mergeItems(existing, incoming, newId = () => crypto.randomUUID(), from = 'from file') {
   const items = [...existing];
   const ids = new Set(items.map((i) => i.id));
   const seen = new Set(items.map(contents));
   const result = { items, added: 0, changed: 0, same: 0 };
 
   for (const item of incoming) {
-    const renamed = { ...item, title: `${item.title} (from file)` };
+    const renamed = { ...item, title: `${item.title} (${from})` };
     if (seen.has(contents(item)) || seen.has(contents(renamed))) {
       result.same++;
       continue;

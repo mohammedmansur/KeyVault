@@ -177,3 +177,13 @@ form .sheet { margin-bottom: 12px; }
 .cardface .digits { font: 600 18px/1.3 "Cascadia Mono", Consolas, monospace; letter-spacing: .03em; }
 .cardface div { display: flex; justify-content: space-between; gap: 12px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* Sync */
+.syncline { display: block; width: 100%; margin: 0 0 6px; padding: 2px 4px; border: 0; background: transparent; color: var(--muted); font-size: 12px; text-align: left; }
+.syncline[hidden] { display: none; }
+.syncline.alert { color: var(--danger); font-weight: 600; }
+a { color: var(--accent); }
+.secretkey { margin: 8px 0 14px; padding: 14px; border: 1px dashed var(--accent); border-radius: 10px; font: 600 16px/1.5 "Cascadia Mono", Consolas, monospace; text-align: center; overflow-wrap: anywhere; user-select: all; }
+.historyrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.inside details { background: var(--bg); }
+.inside details .inside input { background: var(--surface); }

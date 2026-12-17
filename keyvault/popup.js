@@ -1,10 +1,13 @@
-import { createVault, openVault, sealVault, decryptItems, parseVaultFile } from './lib/crypto.js';
+import { createVault, openVault, decryptItems, parseVaultFile } from './lib/crypto.js';
 import { startSession, sessionKey, lock, touch, lockMinutes } from './lib/session.js';
 import { siteMatches, hostOf } from './lib/url.js';
 import { generatePassword } from './lib/generator.js';
 import { fillLogin } from './lib/fill.js';
 import { importCsv } from './lib/import.js';
 import { mergeItems } from './lib/merge.js';
+import { applyEdit } from './lib/merge3.js';
+import { changeVault, withVaultLock } from './lib/syncstore.js';
+import { syncSection, connectForm, problemView, statusText, syncConfig, savedSecretKey, changeSyncedPassword } from './popup-sync.js';
 import { exportVault } from './lib/backup.js';
 import { otpOf, notesWithoutOtp, parseOtp, totpCode } from './lib/totp.js';
 import { h, icon, dial, ring, monogram } from './lib/dom.js';
@@ -19,6 +22,7 @@ const app = document.getElementById('app');
 let items = [];
 let key = null;
 let filter = 'all';
+let redraw = null; // set while the list is on screen
 
 // ---------- building blocks ----------
 
@@ -35,6 +39,7 @@ const password = (label, name, autocomplete) =>
 
 // A full screen: fixed top bar, scrolling middle, optional fixed bottom bar.
 function screen({ title, back, actions = [], body, footer }) {
+  redraw = null;
   show(
     h('header', { className: 'bar' },
       back ? iconButton('back', 'Back', back) : h('span', { className: 'brand' }, dial(24)),
@@ -78,17 +83,19 @@ function form(submitText, children, onSubmit) {
 
 const loadVault = async () => (await chrome.storage.local.get('vault')).vault;
 
-async function save(nextItems) {
+// `base` is the list the change was made from. A sync may have moved on since.
+async function save(nextItems, base = items) {
   if (!(await sessionKey())) {
     key = null;
     await start();
     throw new Error('The vault locked. Unlock it and try again.');
   }
-  const vault = await sealVault(await loadVault(), key, nextItems);
-  await chrome.storage.local.set({ vault });
-  items = nextItems;
+  items = await changeVault(key, (current) => applyEdit(base, current, nextItems));
   await touch();
 }
+
+// The list as it looked to a screen showing `item`, however old that screen is.
+const asShown = (item) => (item.id ? items.map((i) => (i.id === item.id ? item : i)) : items);
 
 async function currentTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -115,6 +122,7 @@ async function lockNow() {
 // ---------- locked screens ----------
 
 function door(title, text, ...children) {
+  redraw = null;
   show(
     h('div', { className: 'door' }, dial(80), h('h1', { textContent: title }), h('p', { textContent: text })),
     h('div', { className: 'scroll' }, ...children),
@@ -137,6 +145,7 @@ function setupView() {
       await chrome.storage.local.set({ vault });
       await unlocked(newKey, []);
     }),
+    section('Connect to my synced vault', connectForm(syncUi, false)),
     section('Restore from an export file', restoreForm()),
   );
   first.input.focus();
@@ -146,7 +155,7 @@ function unlockView() {
   const master = password('Master password', 'master', 'current-password');
   door('KeyVault is locked', 'Your data stays encrypted on this computer.',
     form('Unlock', [master.el], async () => {
-      const opened = await openVault(await loadVault(), master.input.value);
+      const opened = await openVault(await loadVault(), master.input.value, await savedSecretKey());
       await unlocked(opened.key, opened.items);
     }),
   );
@@ -286,10 +295,12 @@ async function listView() {
       return tab;
     }));
 
+  const statusLine = h('button', { type: 'button', className: 'syncline', hidden: true, onclick: () => problemView(syncUi) });
+
   screen({
     title: 'KeyVault',
     actions: [iconButton('settings', 'Settings', () => settingsView()), iconButton('lock', 'Lock', lockNow)],
-    body: [h('div', { className: 'find' }, search, tabs), results],
+    body: [h('div', { className: 'find' }, search, tabs), statusLine, results],
     footer: [
       button('Add login', () => editView({ type: 'login', url: /^https?:/.test(tabUrl) ? new URL(tabUrl).origin : '' }), 'primary'),
       button('Add key', () => editView({ type: 'key' })),
@@ -297,7 +308,17 @@ async function listView() {
     ],
   });
   render();
+  redraw = () => { render(); paintStatus(statusLine); };
+  paintStatus(statusLine);
   search.focus();
+}
+
+async function paintStatus(line) {
+  const status = await statusText();
+  line.hidden = !status;
+  if (!status) return;
+  line.textContent = status.text;
+  line.classList.toggle('alert', status.alert);
 }
 
 // ---------- one item ----------
@@ -363,6 +384,7 @@ async function detailView(item) {
 function editView(item) {
   if (item.type === 'card') return cardEditView(item);
   const isLogin = item.type === 'login';
+  const base = asShown(item);
   const title = field('Name', { name: 'title', required: true, value: item.title || '', autocomplete: 'off' });
   const url = field('Website', { name: 'url', value: item.url || '', placeholder: 'github.com', autocomplete: 'off' });
   const user = field('Username or email', { name: 'username', value: item.username || '', autocomplete: 'off' });
@@ -423,7 +445,7 @@ function editView(item) {
         };
         if (next.otp) parseOtp(next.otp);
         if (!next.title) throw new Error('Give it a name.');
-        await save([...items.filter((i) => i.id !== next.id), next]);
+        await save([...base.filter((i) => i.id !== next.id), next], base);
         await listView();
         toast('Saved.');
       }),
@@ -437,6 +459,7 @@ function editView(item) {
 
 function deleteButton(item) {
   if (!item.id) return null;
+  const base = asShown(item);
   let armed = false;
   const remove = button('Delete item', async () => {
     if (!armed) {
@@ -444,9 +467,9 @@ function deleteButton(item) {
       remove.textContent = 'Click again to delete for good';
       return;
     }
-    await save(items.filter((i) => i.id !== item.id));
+    await save(base.filter((i) => i.id !== item.id), base);
     await listView();
-    toast('Deleted.');
+    toast(items.some((i) => i.id === item.id) ? 'Kept: it was changed on your other PC. Delete it again to remove it.' : 'Deleted.');
   }, 'danger wide');
   return remove;
 }
@@ -498,7 +521,7 @@ function forgotPinView(card) {
     body: [
       h('p', { className: 'hint', textContent: 'Enter your master password to choose a new PIN for this card.' }),
       form('Continue', [master.el], async () => {
-        await openVault(await loadVault(), master.input.value);
+        await openVault(await loadVault(), master.input.value, await savedSecretKey());
         await clearWrongPins(card);
         await touch();
         cardEditView(card);
@@ -566,6 +589,7 @@ function cardView(item, shown = {}) {
 }
 
 function cardEditView(item) {
+  const base = asShown(item);
   const title = field('Card name', { name: 'title', required: true, value: item.title || '', placeholder: 'Personal Visa', autocomplete: 'off' });
   const holder = field('Name on card', { name: 'holder', value: item.holder || '', autocomplete: 'off' });
   const number = field('Card number', { name: 'number', required: true, value: item.number || '', placeholder: '1234 5678 9012 3456', autocomplete: 'off', inputMode: 'numeric', className: 'secret' });
@@ -614,7 +638,7 @@ function cardEditView(item) {
           cvc: cvc.input.value,
           pin: pin.input.value,
         }, item);
-        await save([...items.filter((i) => i.id !== next.id), next]);
+        await save([...base.filter((i) => i.id !== next.id), next], base);
         await listView();
         toast('Saved.');
       }),
@@ -687,7 +711,7 @@ function exportForm() {
   const master = password('Confirm your master password', 'export', 'off');
   return form('Export all credentials', [master.el], async () => {
     if (!(await sessionKey())) return lockNow();
-    const { text, count } = await exportVault(await loadVault(), master.input.value);
+    const { text, count } = await exportVault(await loadVault(), master.input.value, await savedSecretKey());
     const link = h('a', {
       href: URL.createObjectURL(new Blob([text], { type: 'application/json' })),
       download: `keyvault-backup-${new Date().toISOString().slice(0, 10)}.json`,
@@ -714,6 +738,7 @@ async function settingsView(open = 'export') {
   const next = password('New master password', 'next', 'new-password');
   const again = password('Type the new one again', 'again', 'new-password');
 
+  const synced = !!(await syncConfig());
   const sections = {
     export: section('Export',
       note('Saves every login, key and authenticator key into one encrypted file. It can only be opened with your master password. Nothing readable is written.'),
@@ -723,34 +748,65 @@ async function settingsView(open = 'export') {
       button('Open in a full tab', () => chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') }), 'wide'),
       importForm()),
     restore: section('Restore from an export file',
-      note('Replaces everything in this vault. To keep what is here, use Merge instead.'),
-      restoreForm()),
+      ...(synced
+        ? [note('Restoring replaces the whole vault, so disconnect sync first. Merge below adds a file without replacing anything.')]
+        : [note('Replaces everything in this vault. To keep what is here, use Merge instead.'), restoreForm()])),
     merge: section('Merge an export file',
       note('Adds the items from a file to this vault. Nothing here is removed or overwritten, and your master password stays the same. If choosing a file closes this window, use a full tab.'),
       button('Open in a full tab', () => chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') }), 'wide'),
       mergeForm()),
     master: section('Change master password',
       form('Change password', [old.el, next.el, again.el], async () => {
-        await openVault(await loadVault(), old.input.value);
+        await openVault(await loadVault(), old.input.value, await savedSecretKey());
         if (next.input.value.length < MIN_MASTER) throw new Error(`Use at least ${MIN_MASTER} characters.`);
         if (next.input.value !== again.input.value) throw new Error("The new passwords don't match.");
-        const created = await createVault(next.input.value, items);
-        await chrome.storage.local.set({ vault: created.vault });
-        await unlocked(created.key, items);
+        if (synced) {
+          const changed = await changeSyncedPassword(key, next.input.value);
+          await reload(changed.key);
+          await listView();
+        } else {
+          const [created, current] = await withVaultLock(async () => {
+            const stored = await decryptItems(await loadVault(), key);
+            const made = await createVault(next.input.value, stored);
+            await chrome.storage.local.set({ vault: made.vault });
+            return [made, stored];
+          });
+          await unlocked(created.key, current);
+        }
         toast('Master password changed. Export a new file.');
       })),
   };
-  sections[open].open = true;
+  const sync = await syncSection(syncUi);
+  if (open === 'sync') sync.open = true;
+  else sections[open].open = true;
 
   screen({
     title: 'Settings',
     back: listView,
     body: [
       h('label', { className: 'inline' }, h('span', { textContent: 'Lock automatically after' }), minutes),
+      sync,
       ...Object.values(sections),
     ],
   });
 }
+
+// Takes over a key that was just changed or created.
+async function adopt(newKey, newItems) {
+  key = newKey;
+  items = newItems;
+}
+
+async function reload(newKey) {
+  key = newKey || (await sessionKey());
+  items = await decryptItems(await loadVault(), key);
+}
+
+const syncUi = {
+  form, field, password, section, note, button, toast, screen, unlocked, listView, settingsView, save, adopt, reload,
+  items: () => items,
+  key: () => key,
+};
 
 async function start() {
   const vault = await loadVault();
@@ -772,9 +828,15 @@ chrome.storage.local.onChanged.addListener(async (changes) => {
   if (!changes.vault?.newValue || !key) return;
   try {
     items = await decryptItems(changes.vault.newValue, key);
+    redraw?.();
   } catch {
     // Master password changed or backup restored: that code updates the key itself.
   }
+});
+
+chrome.storage.session.onChanged.addListener(async (changes) => {
+  if (changes.key?.newValue && key) await reload().catch(() => {});
+  if (changes.key?.newValue || changes.syncStatus) redraw?.();
 });
 
 // If the vault locks while this window is open, clear the screen.

@@ -1,0 +1,8 @@
+# KeyVault
+
+> A password, API key and payment card vault that lives in your browser (Chrome or Edge extension). Encrypted on your PC; optional sync through your own private GitHub repository. No dependencies, no build step.
+
+- [README](README.md): install, use, sync, and what is protected
+- [Sync setup](docs/sync-setup.md): set up two PCs
+- [AGENTS.md](AGENTS.md): what an AI agent may and must never do (never touch the master password, token, Secret Key or any export file)
+- Extension code is in `keyvault/`, tests in `tests/` (`node --test tests/*.test.mjs`)

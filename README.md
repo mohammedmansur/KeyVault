@@ -1,6 +1,18 @@
-# KeyVault
+# KeyVault: a private password, key and card vault for your browser
 
-A password, API key and payment card vault that lives in your browser. Everything is encrypted on your PC. Nothing is sent anywhere.
+A free Chrome and Edge extension that stores your passwords, API keys, key files and payment cards, encrypted on your PC. Nothing is sent anywhere unless you turn on sync.
+
+![KeyVault in the browser toolbar](docs/screenshot.png)
+
+## Features
+
+- **Logins, API keys, key files and payment cards** in one vault, protected by a master password. Cards also need a PIN each time you use them.
+- **Fills and saves logins** as you sign in, only on the exact site they belong to.
+- **Authenticator (2FA) codes** built in.
+- **Import from 1Password or a browser** (CSV), and **encrypted export** you can merge into another vault.
+- **Optional sync between PCs** through your own private GitHub repository, with an extra Secret Key that is never uploaded.
+- **No dependencies, no build step, no tracking.** With sync off it makes no network connection at all.
+- Tested on Chrome and Edge on Windows.
 
 ## Install (Chrome or Edge)
 
@@ -61,12 +73,22 @@ A password, API key and payment card vault that lives in your browser. Everythin
 
 The CSV may not include every item type, so compare before you remove anything from 1Password. Authenticator keys in the export are imported, and KeyVault generates the codes.
 
+## Sync between PCs (optional)
+
+Keep two or more PCs in step through your own private GitHub repository. Your vault is encrypted on your PC before it leaves, with your master password **and** a Secret Key that is never uploaded. Setup: [docs/sync-setup.md](docs/sync-setup.md). AI agents helping with setup must follow [AGENTS.md](AGENTS.md).
+
+- With sync off, KeyVault makes no network connection.
+- With sync on, it talks only to `api.github.com`.
+- Anyone with your master password and a connected PC has everything. If a PC is lost, delete its token and change your passwords.
+- Use a separate token for each PC, so one can be switched off on its own.
+- GitHub keeps old versions of the encrypted file. After a password leak, change the stored passwords and delete the data repository.
+
 ## How your data is protected
 
 - Encrypted with AES-256-GCM. The key is made from your master password with PBKDF2-SHA256 (600,000 rounds).
 - The master password is never saved. While unlocked, the key is held in memory only.
 - To show the dropdown and the save card, a small script runs on the websites you visit. It never holds your vault, and a password is only handed to the site it was saved for.
-- The extension's own pages are blocked from making network requests.
+- The extension's own pages can contact `api.github.com` (for sync) and nothing else.
 - A password waiting for you to press Save is held in memory for at most 3 minutes.
 
 ## Limits
@@ -74,4 +96,22 @@ The CSV may not include every item type, so compare before you remove anything f
 - It can't protect you from malware or a keylogger already on your PC.
 - Windows clipboard history (Win+V) may keep copied secrets even after the clipboard is cleared. Turn it off in Settings → System → Clipboard, or use **Fill** instead of Copy.
 - It has not had an independent security review. For very high-value secrets, an established manager such as KeePassXC or Bitwarden is the safer choice.
-- No phone app or sync between computers. Use the backup file to move your vault.
+- No phone app.
+
+## Security
+
+KeyVault is a personal project and has **not been independently reviewed**. Read [SECURITY.md](SECURITY.md) before you trust it with anything important, and keep an encrypted export file somewhere safe.
+
+## Development
+
+```powershell
+git clone https://github.com/mohammedmansur/KeyVault
+cd KeyVault
+node --test tests/*.test.mjs
+```
+
+Needs Node 20 or later. There is nothing to install. The extension is the `keyvault` folder. AI agents: read [AGENTS.md](AGENTS.md) first.
+
+## License
+
+[MIT](LICENSE)

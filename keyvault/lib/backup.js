@@ -5,8 +5,8 @@ import { createVault, openVault } from './crypto.js';
 
 export const EXPORT_ITERATIONS = 1_200_000;
 
-export async function exportVault(stored, password) {
-  const { items } = await openVault(stored, password); // throws if the password is wrong
+export async function exportVault(stored, password, secretKey) {
+  const { items } = await openVault(stored, password, secretKey); // throws if the password is wrong
   const { vault } = await createVault(password, items, EXPORT_ITERATIONS);
   return { text: JSON.stringify(vault), count: items.length };
 }

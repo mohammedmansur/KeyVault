@@ -15,7 +15,7 @@ export async function startSession(key) {
 }
 
 export async function lock() {
-  await chrome.storage.session.remove(['key', 'lastActive', 'pinWrong']);
+  await chrome.storage.session.remove(['key', 'lastActive', 'pinWrong', 'syncStatus']);
 }
 
 export async function lockIfExpired() {
