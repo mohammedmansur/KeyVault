@@ -13,3 +13,5 @@ keyvault-backup-*.json
 *.jpeg
 # The extension icons are not screenshots.
 !keyvault/icons/*.png
+# The README screenshot uses made-up data only.
+!docs/screenshot.png
