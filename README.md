@@ -16,11 +16,18 @@ A free Chrome and Edge extension that stores your passwords, API keys, key files
 
 ## Install (Chrome or Edge)
 
-1. Put the `keyvault` folder somewhere permanent, such as Documents. The browser runs the extension from that folder, so don't delete it.
-2. Open `chrome://extensions` (in Edge: `edge://extensions`).
-3. Turn on **Developer mode**.
-4. Click **Load unpacked** and choose the `keyvault` folder.
-5. Click the puzzle-piece icon in the toolbar and pin **KeyVault**.
+You need Chrome or Edge on a PC. There is nothing to build.
+
+1. Get the code: **Code → Download ZIP** on this page and unzip it, or run `git clone https://github.com/mohammedmansur/KeyVault`.
+2. Put the `keyvault` folder somewhere permanent, such as Documents. The browser runs the extension from that folder, so don't delete it.
+3. Open `chrome://extensions` (in Edge: `edge://extensions`).
+4. Turn on **Developer mode**.
+5. Click **Load unpacked** and choose the `keyvault` folder.
+6. Click the puzzle-piece icon in the toolbar and pin **KeyVault**.
+
+To update later, get the new code and click the reload icon on KeyVault in `chrome://extensions`. Your vault stays.
+
+Optional: check your setup with `node scripts/check-setup.mjs` (needs Node 20 or later).
 
 ## Use
 
@@ -102,7 +109,7 @@ Keep two or more PCs in step through your own private GitHub repository. Your va
 
 KeyVault is a personal project and has **not been independently reviewed**. Read [SECURITY.md](SECURITY.md) before you trust it with anything important, and keep an encrypted export file somewhere safe.
 
-## Development
+## Test
 
 ```powershell
 git clone https://github.com/mohammedmansur/KeyVault
@@ -110,7 +117,14 @@ cd KeyVault
 node --test tests/*.test.mjs
 ```
 
-Needs Node 20 or later. There is nothing to install. The extension is the `keyvault` folder. AI agents: read [AGENTS.md](AGENTS.md) first.
+- **Automatic tests:** need Node 20 or later and nothing else (no `npm install`). They cover encryption, import and export, cards, authenticator codes, merging and sync. They use made-up values only.
+- **Try it by hand:** load the extension as above, make a vault with a test password and made-up logins, and use [tests/manual/checkout.html](tests/manual/checkout.html) to try card filling.
+- **Try sync by hand:** follow [tests/manual/sync-checklist.md](tests/manual/sync-checklist.md) with a throwaway private repository. Never use your real vault for tests.
+- **Setup check:** `node scripts/check-setup.mjs yourname/your-data-repo` also confirms the data repository is not public.
+
+## Development
+
+The extension is the `keyvault` folder: plain JavaScript, no dependencies, no build step. Shared code is in `keyvault/lib`, and every file in `tests` ends in `.test.mjs`. Never commit real credentials. AI agents: read [AGENTS.md](AGENTS.md) first.
 
 ## License
 
