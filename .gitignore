@@ -15,3 +15,4 @@ keyvault-backup-*.json
 !keyvault/icons/*.png
 # The README screenshot uses made-up data only.
 !docs/screenshot.png
+!docs/social-preview.png

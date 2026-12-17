@@ -1,6 +1,6 @@
-# KeyVault: a private password, key and card vault for your browser
+# KeyVault: a free, open-source password manager for Chrome and Edge
 
-A free Chrome and Edge extension that stores your passwords, API keys, key files and payment cards, encrypted on your PC. Nothing is sent anywhere unless you turn on sync.
+KeyVault is a browser extension that stores your passwords, API keys, key files and payment cards, encrypted on your PC with AES-256. It fills and saves logins, makes authenticator (2FA) codes, imports from 1Password and browser CSV files, and can sync between your PCs through your own private GitHub repository. Nothing is sent anywhere unless you turn on sync.
 
 ![KeyVault in the browser toolbar](docs/screenshot.png)
 

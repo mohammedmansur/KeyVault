@@ -1,0 +1,36 @@
+{
+  "name": "keyvault",
+  "version": "2.1.0",
+  "description": "Free, open-source password, API key and payment card manager for Chrome and Edge. Encrypted on your PC, with optional sync through your own private GitHub repository.",
+  "keywords": [
+    "password-manager",
+    "chrome-extension",
+    "edge-extension",
+    "browser-extension",
+    "encryption",
+    "aes-gcm",
+    "totp",
+    "2fa",
+    "privacy",
+    "1password-import",
+    "github-sync"
+  ],
+  "homepage": "https://github.com/mohammedmansur/KeyVault#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mohammedmansur/KeyVault.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mohammedmansur/KeyVault/issues"
+  },
+  "license": "MIT",
+  "author": "Mohammed Mansur",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
