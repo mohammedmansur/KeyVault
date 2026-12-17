@@ -2,7 +2,8 @@
 // The page is untrusted: the site address always comes from the browser (sender),
 // never from the message, and a password is only released to its own site.
 
-import { decryptItems, sealVault } from './crypto.js';
+import { decryptItems } from './crypto.js';
+import { changeVault } from './syncstore.js';
 import { sessionKey, touch } from './session.js';
 import { suggestionsFor, planSave, applySave } from './logins.js';
 import { hostOf } from './url.js';
@@ -25,7 +26,7 @@ async function unlockedVault() {
   const key = await sessionKey();
   if (!key) return null;
   const { vault } = await chrome.storage.local.get('vault');
-  return { key, vault, items: await decryptItems(vault, key) };
+  return { key, items: await decryptItems(vault, key) };
 }
 
 async function describePending(tabId) {
@@ -102,8 +103,7 @@ const handlers = {
     if (!pending) return { error: 'This took too long. Sign in again to save.' };
     const open = await unlockedVault();
     if (!open) return { locked: true };
-    const items = applySave(open.items, pending, { mode, targetId, title });
-    await chrome.storage.local.set({ vault: await sealVault(open.vault, open.key, items) });
+    await changeVault(open.key, (items) => applySave(items, pending, { mode, targetId, title }));
     await chrome.storage.session.remove(`pending:${tab.id}`);
     await touch();
     return { saved: true };
