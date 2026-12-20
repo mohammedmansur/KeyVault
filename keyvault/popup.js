@@ -670,6 +670,22 @@ function restoreForm() {
   });
 }
 
+// Erases the vault and everything in it, and starts over at "Create your vault".
+function resetForm() {
+  const master = password('Your master password', 'reset', 'current-password');
+  const word = field('Type ERASE to confirm', { name: 'erase', autocomplete: 'off', required: true });
+  return form('Erase everything', [master.el, word.el], async () => {
+    if (word.input.value.trim() !== 'ERASE') throw new Error('Type ERASE in capital letters to confirm.');
+    await openVault(await loadVault(), master.input.value, await savedSecretKey()); // throws if the password is wrong
+    await withVaultLock(() => chrome.storage.local.remove('vault'));
+    key = null;
+    items = [];
+    await lock();
+    await start();
+    toast('Everything was erased. Create a new vault.');
+  });
+}
+
 // Adds what's in another PC's export file without replacing this vault.
 function mergeForm() {
   const file = field('Export file', { type: 'file', accept: '.json,application/json', required: true });
@@ -755,6 +771,11 @@ async function settingsView(open = 'export') {
       note('Adds the items from a file to this vault. Nothing here is removed or overwritten, and your master password stays the same. If choosing a file closes this window, use a full tab.'),
       button('Open in a full tab', () => chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') }), 'wide'),
       mergeForm()),
+    reset: section('Reset: erase everything',
+      ...(synced
+        ? [note('Disconnect sync first. Otherwise the erase would be copied to your GitHub vault and to your other PCs.')]
+        : [note('Deletes every login, key, file and card from this PC for good, then returns to the first screen. Export first if you might need any of it. Your master password and the encrypted export files you saved are not changed.'),
+          resetForm()])),
     master: section('Change master password',
       form('Change password', [old.el, next.el, again.el], async () => {
         await openVault(await loadVault(), old.input.value, await savedSecretKey());

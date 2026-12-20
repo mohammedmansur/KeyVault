@@ -44,6 +44,7 @@ Optional: check your setup with `node scripts/check-setup.mjs` (needs Node 20 or
 ## Two PCs
 
 - **Merge (keeps both):** export on one PC, then on the other choose **Settings → Merge an export file** and enter the file's master password. New items are added and identical ones skipped. An item that differs is kept twice, the file's version marked **(from file)**, so you can delete the one you don't want.
+- **Reset (erases):** Settings → **Reset: erase everything** deletes the whole vault from this PC after you enter your master password and type ERASE. Export first. With sync on, disconnect first.
 - **Restore (replaces):** wipes the vault and puts in only what's in the file.
 - Merge does not carry deletions across: something you deleted on one PC comes back if the other PC's file still has it.
 - Both PCs need the same version of KeyVault.
