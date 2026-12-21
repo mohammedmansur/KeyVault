@@ -8,7 +8,7 @@ import { sessionKey, touch } from './session.js';
 import { suggestionsFor, planSave, applySave } from './logins.js';
 import { hostOf } from './url.js';
 import { otpOf, totpCode } from './totp.js';
-import { createPasskey, signAssertion, findPasskeys, addPasskey } from './passkey.js';
+import { createPasskey, signAssertion, findPasskeys, addPasskey, rpAllowed } from './passkey.js';
 
 const PENDING_MS = 3 * 60_000;
 const USERNAME_MS = 5 * 60_000;
@@ -115,6 +115,8 @@ const handlers = {
   // shown the person a card and waited for a real click before it sends these.
 
   async 'passkey-find'({ rpId, allow }, { url }) {
+    // A site naming an address that is not its own gets no card at all; the browser handles it.
+    if (!rpAllowed(new URL(url).origin, String(rpId))) return { error: 'This site cannot use that passkey address.' };
     const { vault } = await chrome.storage.local.get('vault');
     if (!vault) return { items: [] };
     const open = await unlockedVault();

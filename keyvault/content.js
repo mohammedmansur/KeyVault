@@ -305,7 +305,7 @@
       setTimeout(() => { if (keyCard === done) closeKeyCard(); }, 2000);
     });
     showKeyCard(heading, [
-      el('div', { className: 'entry' }, badge(request.rpId), label(request.rpName || request.rpId, user)),
+      el('div', { className: 'entry' }, badge(request.rpId), label(request.rpId, user)),
       el('p', { className: 'note', textContent: replaces ? 'This replaces the passkey KeyVault already has for this account.' : 'Next time, sign in here with one click. No password needed.' }),
       el('div', { className: 'foot' }, useBrowser(), save),
     ]);

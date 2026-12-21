@@ -9,6 +9,7 @@ KeyVault is a browser extension that stores your passwords, API keys, key files 
 - **Logins, API keys, key files and payment cards** in one vault, protected by a master password. Cards also need a PIN each time you use them.
 - **Fills and saves logins** as you sign in, only on the exact site they belong to.
 - **Authenticator (2FA) codes** built in.
+- **Passkeys:** create and use them on sites that offer "Sign in with a passkey". They live in your vault and sync like everything else.
 - **Import from 1Password or a browser** (CSV), and **encrypted export** you can merge into another vault.
 - **Optional sync between PCs** through your own private GitHub repository, with an extra Secret Key that is never uploaded.
 - **No dependencies, no build step, no tracking.** With sync off it makes no network connection at all.
@@ -73,6 +74,17 @@ Optional: check your setup with `node scripts/check-setup.mjs` (needs Node 20 or
 - The PIN keeps someone from using your card while your vault is open. It is not strong protection on its own (the master password is). Don't use your bank card's real PIN.
 - Cards are included in the encrypted export file.
 
+## Passkeys
+
+A passkey signs you in to a site without a password. The private key stays in your vault; the site only gets a signature.
+
+- **Create one:** on a site's "create a passkey" screen, a **Save passkey?** card appears at the top right. Press **Save passkey**. To use the browser's own passkey instead, press **Use browser instead**.
+- **Sign in:** on a site's "sign in with a passkey" screen, a card lists your passkeys for that site. Click one. Nothing is signed unless you click the card.
+- **See or delete:** KeyVault → **Passkeys**. The key itself can't be shown or copied.
+- **Two PCs:** passkeys are part of the vault, so sync, the encrypted export and merge carry them.
+- **Locked vault:** the card asks you to unlock first.
+- **Limits:** it can't import or export passkeys to Google, Apple or Microsoft accounts, so passkeys saved there stay there. Sites that demand a hardware security key or a specific device model will refuse it. The passkey suggestion that appears inside a username box ("autofill") is still the browser's. KeyVault doesn't handle passkeys on pages inside frames. Test with [webauthn.io](https://webauthn.io) before you rely on it, and keep a password or recovery code for important accounts.
+
 ## Move from 1Password
 
 1. In the 1Password **desktop app**: **File → Export**, pick your account, choose **CSV**.
@@ -105,6 +117,7 @@ Keep two or more PCs in step through your own private GitHub repository. Your va
 - Windows clipboard history (Win+V) may keep copied secrets even after the clipboard is cleared. Turn it off in Settings → System → Clipboard, or use **Fill** instead of Copy.
 - It has not had an independent security review. For very high-value secrets, an established manager such as KeePassXC or Bitwarden is the safer choice.
 - No phone app.
+- Passkeys made in KeyVault work only in KeyVault (see Passkeys above).
 
 ## Security
 
