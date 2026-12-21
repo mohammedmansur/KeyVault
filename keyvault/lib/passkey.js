@@ -72,13 +72,19 @@ export function derFromRaw(raw) {
 
 // A page may name its own address or a parent of it, and only over an encrypted
 // connection (localhost is allowed for testing). Addresses like 10.0.0.1 are not allowed.
+// Shared hosting names that belong to many unrelated people. A passkey for one of
+// these would work for every site beneath it, so they are refused as a passkey address.
+const SHARED = new Set(['github.io', 'gitlab.io', 'herokuapp.com', 'vercel.app', 'netlify.app', 'pages.dev', 'workers.dev',
+  'web.app', 'firebaseapp.com', 'appspot.com', 'blogspot.com', 'azurewebsites.net', 'cloudfront.net', 'onrender.com',
+  'myshopify.com', 'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'com.au', 'net.au', 'org.au', 'co.jp', 'co.nz', 'co.in', 'co.za', 'com.br', 'com.cn', 'com.mx']);
+
 export function rpAllowed(origin, rpId) {
   let url;
   try { url = new URL(origin); } catch { return false; }
   const host = url.hostname;
   const secure = url.protocol === 'https:' || (url.protocol === 'http:' && host === 'localhost');
   const id = String(rpId || '');
-  if (!secure || !id || id !== id.toLowerCase()) return false;
+  if (!secure || !id || id !== id.toLowerCase() || /^\.|\.$/.test(id) || host.endsWith('.') || SHARED.has(id)) return false;
   if (/^[\d.]+$/.test(host) || host.includes(':')) return false;
   if (!id.includes('.') && id !== 'localhost') return false;
   return host === id || host.endsWith(`.${id}`);
@@ -161,14 +167,23 @@ export function findPasskeys(items, origin, rpId, allow = []) {
   if (!rpAllowed(origin, rpId)) return [];
   return items
     .filter((i) => i.type === 'passkey' && i.rpId === rpId && (!allow.length || allow.includes(i.credentialId)))
-    .map((i) => ({ id: i.id, title: i.title, username: i.username, displayName: i.displayName }));
+    .sort((a, b) => String(b.created).localeCompare(String(a.created)))
+    .map((i) => ({ id: i.id, title: i.title, username: i.username, displayName: i.displayName, created: i.created }));
 }
+
+// Would saving a passkey for this person replace one that is already here?
+export const replacesPasskey = (items, rpId, userHandle) =>
+  items.some((i) => i.type === 'passkey' && i.rpId === rpId && i.userHandle === userHandle);
+
+// A fingerprint of a site name. The extension keeps these (not the names) next to the
+// locked vault, so it can tell "I hold nothing for this site" without unlocking.
+export const rpHash = async (rpId) => b64u(await sha256(encoder.encode(`keyvault-passkey:${rpId}`)));
 
 export function addPasskey(items, item, exclude = []) {
   if (items.some((i) => i.type === 'passkey' && i.rpId === item.rpId && exclude.includes(i.credentialId))) {
     throw Object.assign(new Error('A passkey for this account already exists.'), { code: 'exists' });
   }
   // A new passkey for the same site and person replaces the old one.
-  const kept = items.filter((i) => !(i.type === 'passkey' && i.rpId === item.rpId && i.userHandle === item.userHandle));
+  const kept = items.filter((i) => !replacesPasskey([i], item.rpId, item.userHandle));
   return [...kept, item];
 }

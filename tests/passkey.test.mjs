@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey, verify } from 'node:crypto';
-import { b64u, unb64u, cbor, derFromRaw, rpAllowed, createPasskey, signAssertion, findPasskeys, addPasskey } from '../keyvault/lib/passkey.js';
+import { b64u, unb64u, cbor, derFromRaw, rpAllowed, createPasskey, signAssertion, findPasskeys, addPasskey, rpHash, replacesPasskey } from '../keyvault/lib/passkey.js';
 
 const hex = (bytes) => Buffer.from(bytes).toString('hex');
 const sha256 = (data) => createHash('sha256').update(data).digest();
@@ -168,4 +168,36 @@ test('addPasskey replaces the same user and honours excludeCredentials', async (
   assert.deepEqual(addPasskey([first], other).map((i) => i.id), ['first', 'bob']);
   assert.throws(() => addPasskey([first], second, [first.credentialId]), (e) => e.code === 'exists');
   assert.doesNotThrow(() => addPasskey([first], second, ['some-other-id']));
+});
+
+test('shared hosting suffixes and dotted names are refused', () => {
+  assert.ok(!rpAllowed('https://evil.github.io', 'github.io'));
+  assert.ok(!rpAllowed('https://evil.co.uk', 'co.uk'));
+  assert.ok(!rpAllowed('https://example.com.', 'com.'));
+  assert.ok(!rpAllowed('https://example.com.', 'example.com.'));
+  assert.ok(!rpAllowed('https://a.example.com', '.example.com'));
+  assert.ok(rpAllowed('https://evil.github.io', 'evil.github.io'));
+  assert.ok(rpAllowed('https://www.bbc.co.uk', 'bbc.co.uk'));
+});
+
+test('replacesPasskey follows the same rule addPasskey uses', async () => {
+  const mine = (await createPasskey(request(), () => 'm')).item;
+  const items = [mine];
+  assert.ok(replacesPasskey(items, 'example.com', mine.userHandle));
+  assert.ok(!replacesPasskey(items, 'example.com', b64u(Uint8Array.of(7))));
+  assert.ok(!replacesPasskey(items, 'other.org', mine.userHandle));
+});
+
+test('rpHash is stable and does not contain the address', async () => {
+  assert.equal(await rpHash('example.com'), await rpHash('example.com'));
+  assert.notEqual(await rpHash('example.com'), await rpHash('example.org'));
+  assert.ok(!(await rpHash('example.com')).includes('example'));
+});
+
+test('findPasskeys lists newest first and shows when each was made', async () => {
+  const old = { ...(await createPasskey(request(), () => 'old')).item, created: '2026-01-01T00:00:00.000Z' };
+  const fresh = { ...(await createPasskey(request(), () => 'new')).item, created: '2026-06-01T00:00:00.000Z' };
+  const list = findPasskeys([old, fresh], 'https://example.com', 'example.com');
+  assert.deepEqual(list.map((p) => p.id), ['new', 'old']);
+  assert.equal(list[0].created, '2026-06-01T00:00:00.000Z');
 });

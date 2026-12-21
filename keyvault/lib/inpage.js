@@ -8,7 +8,7 @@ import { sessionKey, touch } from './session.js';
 import { suggestionsFor, planSave, applySave } from './logins.js';
 import { hostOf } from './url.js';
 import { otpOf, totpCode } from './totp.js';
-import { createPasskey, signAssertion, findPasskeys, addPasskey, rpAllowed } from './passkey.js';
+import { createPasskey, signAssertion, findPasskeys, addPasskey, rpAllowed, rpHash, replacesPasskey } from './passkey.js';
 
 const PENDING_MS = 3 * 60_000;
 const USERNAME_MS = 5 * 60_000;
@@ -21,6 +21,14 @@ async function read(name) {
     return null;
   }
   return entry || null;
+}
+
+// Which sites have a passkey, as fingerprints, kept readable while the vault is locked.
+export async function refreshPasskeyMarker() {
+  const open = await unlockedVault();
+  if (!open) return;
+  const sites = open.items.filter((i) => i.type === 'passkey').map((i) => rpHash(i.rpId));
+  await chrome.storage.local.set({ passkeyRps: [...new Set(await Promise.all(sites))] });
 }
 
 async function unlockedVault() {
@@ -114,14 +122,21 @@ const handlers = {
   // The site's address comes from the browser. The page's content script has already
   // shown the person a card and waited for a real click before it sends these.
 
-  async 'passkey-find'({ rpId, allow }, { url }) {
+  async 'passkey-find'({ rpId, allow, create, userId }, { url }) {
     // A site naming an address that is not its own gets no card at all; the browser handles it.
     if (!rpAllowed(new URL(url).origin, String(rpId))) return { error: 'This site cannot use that passkey address.' };
-    const { vault } = await chrome.storage.local.get('vault');
-    if (!vault) return { items: [] };
+    const { vault, passkeyRps } = await chrome.storage.local.get(['vault', 'passkeyRps']);
+    if (!vault) return { novault: true, items: [] }; // nothing to unlock: the browser handles it
     const open = await unlockedVault();
-    if (!open) return { locked: true, items: [] };
-    return { items: findPasskeys(open.items, new URL(url).origin, String(rpId), Array.isArray(allow) ? allow.map(String) : []) };
+    if (!open) {
+      // Locked. When sign-in does not involve a site KeyVault holds a passkey for, stay out of the way.
+      const unknownHere = Array.isArray(passkeyRps) && !passkeyRps.includes(await rpHash(String(rpId)));
+      return !create && unknownHere ? { items: [] } : { locked: true, items: [] };
+    }
+    return {
+      items: findPasskeys(open.items, new URL(url).origin, String(rpId), Array.isArray(allow) ? allow.map(String) : []),
+      replaces: Boolean(create) && replacesPasskey(open.items, String(rpId), String(userId)),
+    };
   },
 
   async 'passkey-create'({ rpId, challenge, user, exclude }, { url }) {

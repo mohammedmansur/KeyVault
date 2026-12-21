@@ -13,6 +13,7 @@
   const ACK_MS = 1500; // the other script must answer "received" by then, or we step aside
 
   const toB64 = (buffer) => {
+    if (!(buffer instanceof ArrayBuffer) && !ArrayBuffer.isView(buffer)) throw new TypeError('Expected binary data.');
     const bytes = buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
     let text = '';
     for (const byte of bytes) text += String.fromCharCode(byte);
@@ -104,11 +105,19 @@
 
   // ---------- the two calls ----------
 
+  // Things KeyVault does not answer: the browser's own passkey list in a username box,
+  // silent requests, and features that need a real authenticator.
+  const mine = (options) => {
+    const mediation = options.mediation;
+    const extensions = options.publicKey?.extensions || {};
+    return (!mediation || mediation === 'optional' || mediation === 'required') && !('prf' in extensions) && !('largeBlob' in extensions);
+  };
+
   const wrapped = {
     async create(options) {
       const pk = options?.publicKey;
       try {
-        if (!pk || !pk.rp || !pk.user || options.signal?.aborted) return nativeCreate.call(this, options);
+        if (!pk || !pk.rp || !pk.user || options.signal?.aborted || !mine(options)) return nativeCreate.call(this, options);
         if (!(pk.pubKeyCredParams || []).some((p) => p.alg === -7)) return nativeCreate.call(this, options);
         if (pk.authenticatorSelection?.authenticatorAttachment === 'cross-platform') return nativeCreate.call(this, options);
         const reply = await ask('create', {
@@ -130,7 +139,7 @@
     async get(options) {
       const pk = options?.publicKey;
       try {
-        if (!pk || options.mediation === 'conditional' || options.signal?.aborted) return nativeGet.call(this, options);
+        if (!pk || options.signal?.aborted || !mine(options)) return nativeGet.call(this, options);
         const reply = await ask('get', {
           rpId: pk.rpId || location.hostname,
           challenge: toB64(pk.challenge),

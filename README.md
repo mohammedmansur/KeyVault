@@ -82,7 +82,8 @@ A passkey signs you in to a site without a password. The private key stays in yo
 - **Sign in:** on a site's "sign in with a passkey" screen, a card lists your passkeys for that site. Click one. Nothing is signed unless you click the card.
 - **See or delete:** KeyVault → **Passkeys**. The key itself can't be shown or copied.
 - **Two PCs:** passkeys are part of the vault, so sync, the encrypted export and merge carry them.
-- **Locked vault:** the card asks you to unlock first.
+- **Locked vault:** the card asks you to unlock first, but only for sites where you have a passkey (or when saving a new one). Other sign-ins go straight to the browser.
+- **Update both PCs first.** An older KeyVault (before 2.2.0) shows a passkey as an API key, and saving that item there would damage it.
 - **Limits:** it can't import or export passkeys to Google, Apple or Microsoft accounts, so passkeys saved there stay there. Sites that demand a hardware security key or a specific device model will refuse it. The passkey suggestion that appears inside a username box ("autofill") is still the browser's. KeyVault doesn't handle passkeys on pages inside frames. Test with [webauthn.io](https://webauthn.io) before you rely on it, and keep a password or recovery code for important accounts.
 
 ## Move from 1Password
