@@ -1,6 +1,6 @@
 # KeyVault
 
-> A password, API key and payment card vault that lives in your browser (Chrome or Edge extension). Encrypted on your PC; optional sync through your own private GitHub repository. No dependencies, no build step.
+> A password, API key, passkey and payment card vault that lives in your browser (Chrome or Edge extension). Encrypted on your PC; optional sync through your own private GitHub repository. No dependencies, no build step.
 
 - [README](README.md): install, use, sync, and what is protected
 - [Sync setup](docs/sync-setup.md): set up two PCs

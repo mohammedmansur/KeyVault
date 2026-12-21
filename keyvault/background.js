@@ -3,7 +3,7 @@
 // and keeps the vault in step with your GitHub repository when sync is on.
 
 import { lock, lockIfExpired } from './lib/session.js';
-import { listenToPages } from './lib/inpage.js';
+import { listenToPages, refreshPasskeyMarker } from './lib/inpage.js';
 import { createSyncRunner, fromExtensionPage } from './lib/syncrunner.js';
 
 listenToPages();
@@ -37,6 +37,7 @@ let soon;
 
 // A few seconds after a change; the alarm covers the worker being put to sleep first.
 chrome.storage.local.onChanged.addListener(async (changes) => {
+  if (changes.vault) refreshPasskeyMarker().catch(() => {});
   if (!changes.vault || !(await chrome.storage.local.get('sync')).sync) return;
   clearTimeout(soon);
   soon = setTimeout(sync, 3000);
@@ -45,7 +46,10 @@ chrome.storage.local.onChanged.addListener(async (changes) => {
 
 // Right after unlocking.
 chrome.storage.session.onChanged.addListener((changes) => {
-  if (changes.key?.newValue && !changes.key.oldValue) sync();
+  if (changes.key?.newValue && !changes.key.oldValue) {
+    refreshPasskeyMarker().catch(() => {});
+    sync();
+  }
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
