@@ -249,6 +249,107 @@
     ui().append(box);
   }
 
+  // ---------- passkeys ----------
+  // The page's own script (passkey-page.js) sends requests here. Every one needs a
+  // real click on a card below; the page cannot click it for the person.
+
+  let keyCard, keyRequest;
+  const toPage = (id, message) => postMessage({ keyvault: 'passkey-reply', id, ...message }, location.origin);
+
+  function closeKeyCard() {
+    keyCard?.remove();
+    keyCard = null;
+  }
+
+  // Answers the page, once, and takes the card down.
+  function endKeyRequest(reply) {
+    if (!keyRequest) return;
+    const { id } = keyRequest;
+    keyRequest = null;
+    closeKeyCard();
+    toPage(id, { reply });
+  }
+
+  function showKeyCard(heading, children, { closable = true } = {}) {
+    closeKeyCard();
+    const close = button({ className: 'close', textContent: '×', ariaLabel: 'Cancel' }, () => endKeyRequest({ error: 'NotAllowedError' }));
+    const box = el('div', { className: 'box card', role: 'dialog', ariaLabel: heading },
+      el('div', { className: 'head' }, el('span', { textContent: heading }), closable && close), ...children);
+    keyCard = box;
+    ui().append(box);
+    return box;
+  }
+
+  const useBrowser = () => button({ textContent: 'Use browser instead' }, () => endKeyRequest({ native: true }));
+
+  function lockedKeyCard(heading, retry) {
+    showKeyCard(heading, [
+      el('p', { className: 'note', textContent: 'KeyVault is locked. Unlock it, then continue.' }),
+      el('div', { className: 'foot' }, useBrowser(), el('span', {}, button({ textContent: 'Unlock' }, () => ask('unlock')), ' ',
+        button({ className: 'primary', textContent: 'Continue' }, retry))),
+    ]);
+  }
+
+  function saveKeyCard(request, existing, retry) {
+    const heading = 'Save passkey?';
+    const user = request.user.name || request.user.displayName || 'No username';
+    const replaces = existing.some((p) => p.username === request.user.name);
+    const save = button({ className: 'primary', textContent: 'Save passkey' }, async () => {
+      save.disabled = true;
+      const answer = await ask('passkey-create', request);
+      if (answer?.locked) return lockedKeyCard(heading, retry);
+      if (answer?.exists) return endKeyRequest({ error: 'InvalidStateError' });
+      if (!answer?.result) return endKeyRequest({ native: true });
+      endKeyRequest({ result: answer.result });
+      const done = showKeyCard('Passkey saved to KeyVault ✓', [], { closable: false });
+      setTimeout(() => { if (keyCard === done) closeKeyCard(); }, 2000);
+    });
+    showKeyCard(heading, [
+      el('div', { className: 'entry' }, badge(request.rpId), label(request.rpName || request.rpId, user)),
+      el('p', { className: 'note', textContent: replaces ? 'This replaces the passkey KeyVault already has for this account.' : 'Next time, sign in here with one click. No password needed.' }),
+      el('div', { className: 'foot' }, useBrowser(), save),
+    ]);
+  }
+
+  function chooseKeyCard(request, items, retry) {
+    const heading = 'Sign in with a passkey';
+    const list = el('div', { className: 'menu' });
+    for (const item of items) {
+      list.append(button({ className: 'item' }, async () => {
+        const answer = await ask('passkey-sign', { id: item.id, challenge: request.challenge });
+        if (answer?.locked) return lockedKeyCard(heading, retry);
+        endKeyRequest(answer?.result ? { result: answer.result } : { native: true });
+      }, badge(item.title), label(item.username || item.displayName || 'No username', item.title)));
+    }
+    showKeyCard(heading, [list, el('div', { className: 'foot' }, useBrowser(), el('span', { className: 'sub', textContent: 'KeyVault' }))]);
+  }
+
+  async function handlePasskey({ id, op, data }) {
+    if (op === 'cancel') {
+      if (keyRequest?.id === id) { keyRequest = null; closeKeyCard(); }
+      return;
+    }
+    if (!['create', 'get'].includes(op) || typeof data?.rpId !== 'string' || typeof data?.challenge !== 'string') return;
+    if (keyRequest) endKeyRequest({ error: 'NotAllowedError' });
+    toPage(id, { ack: true });
+    const mine = (keyRequest = { id });
+    const step = async () => {
+      const found = await ask('passkey-find', { rpId: data.rpId, allow: op === 'get' ? data.allow : [] });
+      if (keyRequest !== mine) return;
+      if (!found || found.error) return endKeyRequest({ native: true });
+      if (found.locked) return lockedKeyCard(op === 'get' ? 'Sign in with a passkey' : 'Save passkey?', step);
+      if (op === 'create') return saveKeyCard(data, found.items, step);
+      if (!found.items.length) return endKeyRequest({ native: true });
+      chooseKeyCard(data, found.items, step);
+    };
+    mine.retry = step;
+    step();
+  }
+
+  addEventListener('message', (event) => {
+    if (event.source === window && event.data?.keyvault === 'passkey') handlePasskey(event.data);
+  });
+
   // ---------- noticing a sign-in ----------
 
   let lastSent = '';
@@ -324,7 +425,7 @@
     if (info && !info.error) showCard(info);
   }
   chrome.runtime.onMessage.addListener((message) => {
-    if (message?.type === 'unlocked') checkPending();
+    if (message?.type === 'unlocked') { checkPending(); keyRequest?.retry?.(); }
   });
   addEventListener('focus', () => { if (card) checkPending(); });
 
