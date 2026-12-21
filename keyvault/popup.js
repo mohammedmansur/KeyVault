@@ -229,6 +229,7 @@ function codeButton(secret) {
 const subtitle = (item) => {
   if (item.type === 'login') return item.username || hostOf(item.url) || 'No username';
   if (item.type === 'card') return maskedNumber(item.number);
+  if (item.type === 'passkey') return `Passkey: ${item.username || item.rpId}`;
   return item.file ? item.file.name : 'API key or secret';
 };
 
@@ -285,7 +286,7 @@ async function listView() {
   search.addEventListener('input', () => { touch(); render(); });
 
   const tabs = h('div', { className: 'segmented', role: 'group', 'aria-label': 'Show' },
-    ...[['all', 'All'], ['login', 'Logins'], ['key', 'Keys'], ['card', 'Cards']].map(([value, label]) => {
+    ...[['all', 'All'], ['login', 'Logins'], ['key', 'Keys'], ['card', 'Cards'], ['passkey', 'Passkeys']].map(([value, label]) => {
       const tab = button(label, () => {
         filter = value;
         for (const other of tabs.children) other.setAttribute('aria-pressed', String(other === tab));
@@ -343,6 +344,7 @@ function detailRow(label, value, actions, className = '') {
 
 async function detailView(item) {
   if (item.type === 'card') return cardView(item);
+  if (item.type === 'passkey') return passkeyView(item);
   const tabUrl = (await currentTab())?.url || '';
   const isLogin = item.type === 'login';
   const what = isLogin ? 'Password' : 'Key';
@@ -379,6 +381,28 @@ async function detailView(item) {
     footer: isLogin && siteMatches(item.url, tabUrl) ? [button('Fill on this page', () => fill(item), 'primary')] : null,
   });
   refreshCodes();
+}
+
+// A passkey is made by a website's "create passkey" button, never typed in here.
+// Its private key is not shown or copied; the person can only look at it and delete it.
+function passkeyView(item) {
+  screen({
+    title: 'Passkey',
+    back: listView,
+    body: [
+      h('div', { className: 'identity' }, monogram(item.title),
+        h('div', {}, h('h2', { textContent: item.title }), h('p', { textContent: 'Passkey' }))),
+      h('div', { className: 'sheet' },
+        detailRow('Website', item.rpId, []),
+        item.username && detailRow('Username', item.username, [iconButton('copy', 'Copy username', () => copy(item.username, 'Username'))]),
+        item.displayName && item.displayName !== item.username && detailRow('Name', item.displayName, []),
+        item.created && detailRow('Created', new Date(item.created).toLocaleDateString(), []),
+        detailRow('Passkey ID', `${item.credentialId.slice(0, 10)}…`, []),
+      ),
+      h('p', { className: 'hint', textContent: "KeyVault signs you in with this passkey on its own website. The key itself can't be shown or copied." }),
+    ],
+    footer: [deleteButton(item)],
+  });
 }
 
 function editView(item) {
