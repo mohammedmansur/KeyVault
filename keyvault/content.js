@@ -85,7 +85,11 @@
       .entry > div { flex: 1; min-width: 0; }
       input, select { width: 100%; font-size: 14px; color: inherit; background: #1c2540; border: 1px solid #3a4770; border-radius: 7px; padding: 6px 8px; margin-bottom: 3px; }
       .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-      .primary { background: #e3ad45; border-color: #e3ad45; color: #2a1d02; font-weight: 650; padding: 8px 20px; }
+      button { white-space: nowrap; }
+      .foot > span { display: flex; align-items: center; gap: 8px; }
+      .quiet { background: transparent; border-color: transparent; color: #9aa6c8; font-size: 13px; padding: 7px 4px; }
+      .quiet:hover { color: #edbd5c; border-color: transparent; }
+      .primary { background: #e3ad45; border-color: #e3ad45; color: #2a1d02; font-weight: 650; padding: 8px 16px; }
       .note { color: #a3aecb; font-size: 12.5px; margin: 0 0 12px; }
     `;
     root.append(style);
@@ -300,7 +304,7 @@
     return box;
   }
 
-  const useBrowser = (request) => button({ textContent: 'Use browser instead' }, () => {
+  const useBrowser = (request) => button({ className: 'quiet', textContent: 'Use browser instead' }, () => {
     if (!request.busy) endKeyRequest(request, { native: true, why: 'you pressed Use browser instead' });
   });
 
@@ -311,7 +315,7 @@
       el('div', { className: 'foot' }, useBrowser(request), el('span', {},
         button({ textContent: 'Unlock' }, async () => {
           if (!(await ask('unlock'))) note.textContent = 'Click the KeyVault icon in your toolbar and unlock, then press Continue.';
-        }), ' ',
+        }),
         button({ className: 'primary', textContent: 'Continue' }, () => retry(true)))),
     ]);
   }
