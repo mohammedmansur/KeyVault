@@ -16,3 +16,6 @@ keyvault-backup-*.json
 # The README screenshot uses made-up data only.
 !docs/screenshot.png
 !docs/social-preview.png
+
+# Planning notes stay on this PC.
+.superpowers/

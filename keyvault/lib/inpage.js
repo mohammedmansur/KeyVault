@@ -8,6 +8,7 @@ import { sessionKey, touch } from './session.js';
 import { suggestionsFor, planSave, applySave } from './logins.js';
 import { hostOf } from './url.js';
 import { otpOf, totpCode } from './totp.js';
+import { createPasskey, signAssertion, findPasskeys, addPasskey } from './passkey.js';
 
 const PENDING_MS = 3 * 60_000;
 const USERNAME_MS = 5 * 60_000;
@@ -107,6 +108,47 @@ const handlers = {
     await chrome.storage.session.remove(`pending:${tab.id}`);
     await touch();
     return { saved: true };
+  },
+
+  // ---------- passkeys ----------
+  // The site's address comes from the browser. The page's content script has already
+  // shown the person a card and waited for a real click before it sends these.
+
+  async 'passkey-find'({ rpId, allow }, { url }) {
+    const { vault } = await chrome.storage.local.get('vault');
+    if (!vault) return { items: [] };
+    const open = await unlockedVault();
+    if (!open) return { locked: true, items: [] };
+    return { items: findPasskeys(open.items, new URL(url).origin, String(rpId), Array.isArray(allow) ? allow.map(String) : []) };
+  },
+
+  async 'passkey-create'({ rpId, challenge, user, exclude }, { url }) {
+    const open = await unlockedVault();
+    if (!open) return { locked: true };
+    const { item, result } = await createPasskey({
+      origin: new URL(url).origin,
+      rpId: String(rpId),
+      challenge: String(challenge),
+      user: { id: String(user?.id), name: user?.name, displayName: user?.displayName },
+    });
+    try {
+      await changeVault(open.key, (items) => addPasskey(items, item, Array.isArray(exclude) ? exclude.map(String) : []));
+    } catch (error) {
+      if (error.code === 'exists') return { exists: true };
+      throw error;
+    }
+    await touch();
+    return { result, title: item.title };
+  },
+
+  async 'passkey-sign'({ id, challenge }, { url }) {
+    const open = await unlockedVault();
+    if (!open) return { locked: true };
+    const item = open.items.find((i) => i.id === id && i.type === 'passkey');
+    if (!item) return { error: 'That passkey no longer exists.' };
+    const result = await signAssertion(item, { origin: new URL(url).origin, challenge: String(challenge) });
+    await touch();
+    return { result };
   },
 
   async unlock() {
