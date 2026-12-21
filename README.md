@@ -19,7 +19,7 @@ KeyVault is a browser extension that stores your passwords, API keys, key files 
 
 You need Chrome or Edge on a PC. There is nothing to build.
 
-1. Get the code: **Code → Download ZIP** on this page and unzip it, or run `git clone https://github.com/mohammedmansur/KeyVault`.
+1. Get the code: download `keyvault-<version>.zip` from the [latest release](https://github.com/mohammedmansur/KeyVault/releases/latest) and unzip it, or use **Code → Download ZIP** on this page, or run `git clone https://github.com/mohammedmansur/KeyVault`. (A zip from a release already is the extension folder, so in step 5 choose the unzipped folder itself.)
 2. Put the `keyvault` folder somewhere permanent, such as Documents. The browser runs the extension from that folder, so don't delete it.
 3. Open `chrome://extensions` (in Edge: `edge://extensions`).
 4. Turn on **Developer mode**.

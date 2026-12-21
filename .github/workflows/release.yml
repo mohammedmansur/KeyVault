@@ -1,0 +1,45 @@
+# Runs when a version tag such as v2.2.0 is pushed: tests, a GitHub release with the
+# extension as a zip, and the same files as a package on GitHub Packages.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          registry-url: https://npm.pkg.github.com
+          scope: '@mohammedmansur'
+      - name: Tag must match the extension version
+        run: |
+          version=$(node -p "require('./keyvault/manifest.json').version")
+          test "v$version" = "${GITHUB_REF_NAME}" || { echo "Tag ${GITHUB_REF_NAME} does not match manifest version $version"; exit 1; }
+      - run: node --test tests/*.test.mjs
+      - name: Zip the extension
+        run: |
+          cd keyvault
+          zip -r "../keyvault-${GITHUB_REF_NAME}.zip" . -x '*.DS_Store'
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=".github/release-notes/${GITHUB_REF_NAME#v}.md"
+          if [ -f "$notes" ]; then
+            gh release create "$GITHUB_REF_NAME" "keyvault-${GITHUB_REF_NAME}.zip" --title "KeyVault ${GITHUB_REF_NAME#v}" --notes-file "$notes"
+          else
+            gh release create "$GITHUB_REF_NAME" "keyvault-${GITHUB_REF_NAME}.zip" --title "KeyVault ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
+      - name: Publish the package
+        run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

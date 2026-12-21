@@ -1,5 +1,5 @@
 {
-  "name": "keyvault",
+  "name": "@mohammedmansur/keyvault",
   "version": "2.2.0",
   "description": "Free, open-source password, API key and payment card manager for Chrome and Edge. Encrypted on your PC, with optional sync through your own private GitHub repository.",
   "keywords": [
@@ -25,12 +25,20 @@
   },
   "license": "MIT",
   "author": "Mohammed Mansur",
-  "private": true,
   "type": "module",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
     "test": "node --test"
+  },
+  "files": [
+    "keyvault",
+    "README.md",
+    "LICENSE",
+    "docs"
+  ],
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
   }
 }
