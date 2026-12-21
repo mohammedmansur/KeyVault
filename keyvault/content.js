@@ -301,7 +301,7 @@
   }
 
   const useBrowser = (request) => button({ textContent: 'Use browser instead' }, () => {
-    if (!request.busy) endKeyRequest(request, { native: true });
+    if (!request.busy) endKeyRequest(request, { native: true, why: 'you pressed Use browser instead' });
   });
 
   function lockedKeyCard(request, heading, retry, message) {
@@ -327,7 +327,7 @@
       request.busy = false;
       if (answer?.locked) return lockedKeyCard(request, heading, retry);
       if (answer?.exists) return endKeyRequest(request, { error: 'InvalidStateError' });
-      if (!answer?.result) return endKeyRequest(request, { native: true });
+      if (!answer?.result) return endKeyRequest(request, { native: true, why: answer?.failed ? 'KeyVault could not make the passkey: ' + answer.failed : 'KeyVault background did not answer when saving' });
       endKeyRequest(request, { result: answer.result });
       const done = showKeyCard(request, 'Passkey saved to KeyVault ✓', [], { closable: false });
       setTimeout(() => { if (keyCard === done) closeKeyCard(); }, 2000);
@@ -350,7 +350,7 @@
         const answer = await ask('passkey-sign', { id: item.id, challenge: data.challenge });
         request.busy = false;
         if (answer?.locked) return lockedKeyCard(request, heading, retry);
-        endKeyRequest(request, answer?.result ? { result: answer.result } : { native: true });
+        endKeyRequest(request, answer?.result ? { result: answer.result } : { native: true, why: 'KeyVault could not sign' });
       }, badge(item.title), label(item.username || item.displayName || 'No username', `${item.title}, ${made}`)));
     }
     showKeyCard(request, heading, [list, el('div', { className: 'foot' }, useBrowser(request), el('span', { className: 'sub', textContent: 'KeyVault' }))]);
@@ -365,7 +365,7 @@
     if (op === 'create' && typeof data.user?.id !== 'string') return;
     toPage(id, { ack: true });
     // Never take over from a request that is being signed right now.
-    if (keyRequest?.busy) return toPage(id, { reply: { native: true } });
+    if (keyRequest?.busy) return toPage(id, { reply: { native: true, why: 'another passkey request was still being answered' } });
     if (keyRequest) endKeyRequest(keyRequest, { error: 'NotAllowedError' });
     const mine = (keyRequest = { id, busy: false });
     const step = async (again) => {
@@ -373,13 +373,13 @@
         rpId: data.rpId, allow: op === 'get' ? data.allow : [], create: op === 'create', userId: op === 'create' ? data.user.id : '',
       });
       if (keyRequest !== mine) return;
-      if (!found || found.error || found.novault) return endKeyRequest(mine, { native: true });
+      if (!found || found.error || found.novault) return endKeyRequest(mine, { native: true, why: !found ? 'KeyVault background did not answer' : found.error ? 'site address not allowed (' + found.error + ')' : 'no vault has been created yet' });
       if (found.locked) {
         return lockedKeyCard(mine, op === 'get' ? 'Sign in with a passkey' : 'Save passkey?', step,
           again && 'Still locked. Click the KeyVault icon in your toolbar and unlock first.');
       }
       if (op === 'create') return saveKeyCard(mine, data, found, step);
-      if (!found.items.length) return endKeyRequest(mine, { native: true });
+      if (!found.items.length) return endKeyRequest(mine, { native: true, why: 'no KeyVault passkey for this site' });
       chooseKeyCard(mine, data, found.items, step);
     };
     mine.retry = step;
@@ -389,6 +389,8 @@
   addEventListener('message', (event) => {
     if (event.source === window && event.data?.keyvault === 'passkey') handlePasskey(event.data);
   });
+  // Tell the page script it can send requests now (a site may have asked before this loaded).
+  postMessage({ keyvault: 'passkey-ready' }, location.origin);
 
   // ---------- noticing a sign-in ----------
 

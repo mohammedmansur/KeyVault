@@ -142,12 +142,18 @@ const handlers = {
   async 'passkey-create'({ rpId, challenge, user, exclude }, { url }) {
     const open = await unlockedVault();
     if (!open) return { locked: true };
-    const { item, result } = await createPasskey({
-      origin: new URL(url).origin,
-      rpId: String(rpId),
-      challenge: String(challenge),
-      user: { id: String(user?.id), name: user?.name, displayName: user?.displayName },
-    });
+    let made;
+    try {
+      made = await createPasskey({
+        origin: new URL(url).origin,
+        rpId: String(rpId),
+        challenge: String(challenge),
+        user: { id: String(user?.id), name: user?.name, displayName: user?.displayName },
+      });
+    } catch (error) {
+      return { failed: String(error?.message || error) };
+    }
+    const { item, result } = made;
     try {
       await changeVault(open.key, (items) => addPasskey(items, item, Array.isArray(exclude) ? exclude.map(String) : []));
     } catch (error) {

@@ -10,7 +10,10 @@
   const container = CredentialsContainer.prototype;
   const nativeCreate = container.create;
   const nativeGet = container.get;
+  let asked = '';
+  const why = (reason) => console.debug('KeyVault passkeys [build 5]: using the browser\'s own passkey flow because', reason, '| page:', location.hostname, '| site passkey address:', asked || 'n/a');
   const ACK_MS = 1500; // the other script must answer "received" by then, or we step aside
+  const READY_MS = 8000; // some sites ask the moment the page loads, before KeyVault's other script has started
 
   const toB64 = (buffer) => {
     if (!(buffer instanceof ArrayBuffer) && !ArrayBuffer.isView(buffer)) throw new TypeError('Expected binary data.');
@@ -28,17 +31,25 @@
 
   let counter = 0;
   const waiting = new Map();
+  let ready = false;
+  const whenReady = [];
   addEventListener('message', (event) => {
     const message = event.data;
-    if (event.source !== window || message?.keyvault !== 'passkey-reply') return;
-    waiting.get(message.id)?.(message);
+    if (event.source !== window) return;
+    if (message?.keyvault === 'passkey-ready') {
+      ready = true;
+      for (const go of whenReady.splice(0)) go();
+    } else if (message?.keyvault === 'passkey-reply') waiting.get(message.id)?.(message);
   });
 
   function ask(op, data, signal) {
     return new Promise((resolve, reject) => {
       const id = ++counter;
+      let timer;
       const finish = (fn, value) => {
         clearTimeout(timer);
+        const at = whenReady.indexOf(send);
+        if (at >= 0) whenReady.splice(at, 1);
         waiting.delete(id);
         signal?.removeEventListener('abort', onAbort);
         fn(value);
@@ -47,14 +58,20 @@
         postMessage({ keyvault: 'passkey', id, op: 'cancel' }, location.origin);
         finish(reject, signal.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
       };
-      const timer = setTimeout(() => finish(resolve, { native: true }), ACK_MS);
+      const send = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => finish(resolve, { native: true, why: 'KeyVault did not answer within 1.5 s (reload the extension, then this page)' }), ACK_MS);
+        postMessage({ keyvault: 'passkey', id, op, data }, location.origin);
+      };
       waiting.set(id, (message) => {
         if (message.ack) return clearTimeout(timer);
         finish(resolve, message.reply);
       });
       if (signal?.aborted) return onAbort();
       signal?.addEventListener('abort', onAbort);
-      postMessage({ keyvault: 'passkey', id, op, data }, location.origin);
+      if (ready) return send();
+      whenReady.push(send);
+      timer = setTimeout(() => finish(resolve, { native: true, why: 'KeyVault had not finished loading on this page after 8 s' }), READY_MS);
     });
   }
 
@@ -117,9 +134,10 @@
     async create(options) {
       const pk = options?.publicKey;
       try {
-        if (!pk || !pk.rp || !pk.user || options.signal?.aborted || !mine(options)) return nativeCreate.call(this, options);
-        if (!(pk.pubKeyCredParams || []).some((p) => p.alg === -7)) return nativeCreate.call(this, options);
-        if (pk.authenticatorSelection?.authenticatorAttachment === 'cross-platform') return nativeCreate.call(this, options);
+        if (!pk || !pk.rp || !pk.user || options.signal?.aborted || !mine(options)) { why('the request is one KeyVault does not answer (mediation, prf/largeBlob, or missing rp/user)'); return nativeCreate.call(this, options); }
+        if (!(pk.pubKeyCredParams || []).some((p) => p.alg === -7)) { why('the site does not accept ES256'); return nativeCreate.call(this, options); }
+        if (pk.authenticatorSelection?.authenticatorAttachment === 'cross-platform') { why('the site asked for a security key'); return nativeCreate.call(this, options); }
+        asked = pk.rp.id || location.hostname;
         const reply = await ask('create', {
           rpId: pk.rp.id || location.hostname,
           rpName: pk.rp.name || '',
@@ -127,30 +145,31 @@
           user: { id: toB64(pk.user.id), name: pk.user.name || '', displayName: pk.user.displayName || '' },
           exclude: (pk.excludeCredentials || []).map((c) => toB64(c.id)),
         }, options.signal);
-        if (reply?.native || !reply) return nativeCreate.call(this, options);
+        if (reply?.native || !reply) { why(reply ? 'KeyVault said to (' + (reply.why || 'no reason given') + ')' : 'KeyVault did not answer within 1.5 s (is the extension reloaded, and is the page reloaded?)'); return nativeCreate.call(this, options); }
         if (reply.error) throw failure(reply.error);
         return credential('create', reply.result, pk.extensions?.credProps ? { credProps: { rk: true } } : {});
       } catch (error) {
         if (error instanceof DOMException) throw error;
-        return nativeCreate.call(this, options);
+        why('an unexpected error: ' + error); return nativeCreate.call(this, options);
       }
     },
 
     async get(options) {
       const pk = options?.publicKey;
       try {
-        if (!pk || options.signal?.aborted || !mine(options)) return nativeGet.call(this, options);
+        if (!pk || options.signal?.aborted || !mine(options)) { why('the request is one KeyVault does not answer (mediation or prf/largeBlob)'); return nativeGet.call(this, options); }
+        asked = pk.rpId || location.hostname;
         const reply = await ask('get', {
           rpId: pk.rpId || location.hostname,
           challenge: toB64(pk.challenge),
           allow: (pk.allowCredentials || []).map((c) => toB64(c.id)),
         }, options.signal);
-        if (reply?.native || !reply) return nativeGet.call(this, options);
+        if (reply?.native || !reply) { why(reply ? 'KeyVault said to (' + (reply.why || 'no reason given') + ')' : 'KeyVault did not answer within 1.5 s (is the extension reloaded, and is the page reloaded?)'); return nativeGet.call(this, options); }
         if (reply.error) throw failure(reply.error);
         return credential('get', reply.result, {});
       } catch (error) {
         if (error instanceof DOMException) throw error;
-        return nativeGet.call(this, options);
+        why('an unexpected error: ' + error); return nativeGet.call(this, options);
       }
     },
   };
