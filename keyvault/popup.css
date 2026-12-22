@@ -134,6 +134,7 @@ li .code { grid-column: 1 / -1; justify-self: start; margin: -4px 0 10px 57px; }
 .identity .monogram { width: 48px; height: 48px; font-size: 20px; }
 .identity h2 { font-size: 19px; color: var(--text); margin: 0; overflow-wrap: anywhere; }
 .identity p { color: var(--muted); overflow-wrap: anywhere; }
+.identity a { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
 .detail { display: flex; align-items: center; gap: 4px; padding: 10px 8px 10px 14px; }
 .detail + .detail { border-top: 1px solid var(--line); }

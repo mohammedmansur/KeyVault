@@ -1,6 +1,6 @@
 import { createVault, openVault, decryptItems, parseVaultFile } from './lib/crypto.js';
 import { startSession, sessionKey, lock, touch, lockMinutes } from './lib/session.js';
-import { siteMatches, hostOf } from './lib/url.js';
+import { siteMatches, hostOf, openableUrl } from './lib/url.js';
 import { generatePassword } from './lib/generator.js';
 import { fillLogin } from './lib/fill.js';
 import { importCsv } from './lib/import.js';
@@ -342,6 +342,24 @@ function detailRow(label, value, actions, className = '') {
     ...actions);
 }
 
+// The saved website, as a link that opens in a new tab.
+function websiteLine(item, isLogin) {
+  const href = openableUrl(item.url);
+  if (!href) return h('p', { textContent: hostOf(item.url) || (isLogin ? 'No website' : 'API key or secret') });
+  return h('p', {}, h('a', {
+    href,
+    target: '_blank',
+    rel: 'noopener noreferrer',
+    title: `Open ${href} in a new tab`,
+    textContent: hostOf(item.url),
+    onclick: async (event) => {
+      event.preventDefault();
+      await chrome.tabs.create({ url: href });
+      await touch();
+    },
+  }));
+}
+
 async function detailView(item) {
   if (item.type === 'card') return cardView(item);
   if (item.type === 'passkey') return passkeyView(item);
@@ -368,7 +386,7 @@ async function detailView(item) {
     actions: [button('Edit', () => editView(item), 'quiet')],
     body: [
       h('div', { className: 'identity' }, monogram(item.title),
-        h('div', {}, h('h2', { textContent: item.title }), h('p', { textContent: hostOf(item.url) || (isLogin ? 'No website' : 'API key or secret') }))),
+        h('div', {}, h('h2', { textContent: item.title }), websiteLine(item, isLogin))),
       h('div', { className: 'sheet' },
         item.username && detailRow('Username', item.username, [iconButton('copy', 'Copy username', () => copy(item.username, 'Username'))]),
         item.password && secretRow,

@@ -27,3 +27,10 @@ export function siteMatches(saved, current) {
   // A login saved for https is never filled into an unencrypted page.
   return !(a.protocol === 'https:' && b.protocol === 'http:');
 }
+
+// The address to open when someone clicks a saved website. Web pages only, and
+// never one with a name or password in it, which is a common look-alike trick.
+export function openableUrl(text) {
+  const url = parse(text);
+  return url && !url.username && !url.password ? url.href : '';
+}

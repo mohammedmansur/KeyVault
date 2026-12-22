@@ -35,6 +35,7 @@ Optional: check your setup with `node scripts/check-setup.mjs` (needs Node 20 or
 - **First time:** create a master password (10+ characters). If you forget it, your data cannot be recovered.
 - **Add:** `+ Login` for website accounts, `Add key` for keys, tokens and key files.
 - **Save while you sign in:** sign in to any site as usual. A **Save login?** card appears at the top right. If the password changed, it offers to update the saved one.
+- **Open a saved site:** open a login and click its website name. It opens in a new tab. Only normal web addresses open, never ones with a name or password in them.
 - **Sign in to a saved site:** click the username or password box and pick your account from the dropdown. You can also click KeyVault (or press `Ctrl+Shift+L`) and click **Fill**. Accounts are only offered when the site matches exactly, which protects you from fake look-alike pages.
 - **Using 1Password or another manager too?** Their dropdowns will overlap with this one. Turn one of them off, including the browser's own "Offer to save passwords" setting.
 - **Copy:** the clipboard is cleared 30 seconds later.
