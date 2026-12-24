@@ -1,12 +1,15 @@
 // Locks the vault after inactivity or when the screen locks,
 // wipes the clipboard after you copy a secret, serves the in-page dropdown,
+// answers the browser's own sign-in box,
 // and keeps the vault in step with your GitHub repository when sync is on.
 
-import { lock, lockIfExpired } from './lib/session.js';
-import { listenToPages, refreshPasskeyMarker } from './lib/inpage.js';
+import { lock, lockIfExpired, touch } from './lib/session.js';
+import { listenToPages, refreshPasskeyMarker, vaultState } from './lib/inpage.js';
+import { listenForSiteSignIn } from './lib/siteauth.js';
 import { createSyncRunner, fromExtensionPage } from './lib/syncrunner.js';
 
 listenToPages();
+listenForSiteSignIn({ vaultState, used: touch });
 
 const ensureAlarm = () => {
   chrome.alarms.create('autolock', { periodInMinutes: 0.5 });
