@@ -38,6 +38,11 @@ async function unlockedVault() {
   return { key, items: await decryptItems(vault, key) };
 }
 
+export async function vaultState() {
+  if (!(await chrome.storage.local.get('vault')).vault) return { novault: true };
+  return (await unlockedVault()) || { locked: true };
+}
+
 async function describePending(tabId) {
   const pending = await read(`pending:${tabId}`);
   if (!pending) return null;

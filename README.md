@@ -37,6 +37,7 @@ Optional: check your setup with `node scripts/check-setup.mjs` (needs Node 20 or
 - **Save while you sign in:** sign in to any site as usual. A **Save login?** card appears at the top right. If the password changed, it offers to update the saved one.
 - **Open a saved site:** open a login and click its website name. It opens in a new tab. Only normal web addresses open, never ones with a name or password in them.
 - **Sign in to a saved site:** click the username or password box and pick your account from the dropdown. You can also click KeyVault (or press `Ctrl+Shift+L`) and click **Fill**. Accounts are only offered when the site matches exactly, which protects you from fake look-alike pages.
+- **Sites that use the browser's own sign-in box** (a small "Sign in" window with the site's address): KeyVault opens its own window instead. Click the login to send. See [Browser sign-in box](#browser-sign-in-box).
 - **Using 1Password or another manager too?** Their dropdowns will overlap with this one. Turn one of them off, including the browser's own "Offer to save passwords" setting.
 - **Copy:** the clipboard is cleared 30 seconds later.
 - **Lock:** automatic after 5 minutes (changeable), when your screen locks, and when the browser closes.
@@ -65,6 +66,16 @@ Optional: check your setup with `node scripts/check-setup.mjs` (needs Node 20 or
 - **Check it works** by signing in once with KeyVault's code before you remove it from your old app. Keep the website's recovery codes somewhere safe.
 - Keeping the password and the code in one vault is convenient, but anyone who opens the vault has both. For your most important accounts, keep the code in a separate app on your phone.
 - QR code scanning and Steam codes aren't supported. Your PC clock must be correct.
+
+## Browser sign-in box
+
+Some sites, often test or admin sites, ask for a username and password in a box that belongs to the browser. No extension can type into that box, so KeyVault answers before it appears.
+
+- **Set it up:** add the login once with **Add login**, using the site's address. KeyVault can't save what you type into the browser's box.
+- **Sign in:** open the site and click the login in KeyVault's window. Nothing is sent until you click. If the vault is locked, the window asks for your master password first. While it is locked KeyVault can't tell whether you have a login for the site, so the window opens for any site that uses this box.
+- **The browser's own box still appears** when you have no login saved for that exact site, when the site rejects the saved password, or when you press **Use browser's box**.
+- It answers only for pages you open, never for pictures or frames inside a page, and never for a network proxy.
+- After you sign in, the browser remembers it until you close it.
 
 ## Payment cards
 
@@ -110,6 +121,7 @@ Keep two or more PCs in step through your own private GitHub repository. Your va
 - Encrypted with AES-256-GCM. The key is made from your master password with PBKDF2-SHA256 (600,000 rounds).
 - The master password is never saved. While unlocked, the key is held in memory only.
 - To show the dropdown and the save card, a small script runs on the websites you visit. It never holds your vault, and a password is only handed to the site it was saved for.
+- KeyVault's permission to see web requests on all sites is used only to answer the browser's sign-in box. It does not record or change the sites you visit.
 - The extension's own pages can contact `api.github.com` (for sync) and nothing else.
 - A password waiting for you to press Save is held in memory for at most 3 minutes.
 

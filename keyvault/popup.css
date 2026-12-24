@@ -188,3 +188,9 @@ a { color: var(--accent); }
 .historyrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .inside details { background: var(--bg); }
 .inside details .inside input { background: var(--surface); }
+
+/* The window that answers the browser's own sign-in box */
+body.signin { width: auto; height: 100vh; }
+.signin h1 { overflow-wrap: anywhere; }
+.signin li { grid-template-columns: minmax(0, 1fr); padding-right: 0; }
+.signin .lead { margin-bottom: 12px; color: var(--muted); }
