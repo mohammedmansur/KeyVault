@@ -16,7 +16,9 @@
   // ---------- finding sign-in boxes ----------
 
   const isInput = (el) => el instanceof HTMLInputElement;
-  const visible = (el) => el.getClientRects().length > 0 && !el.disabled && !el.readOnly;
+  const shown = (el) => el.getClientRects().length > 0;
+  const editable = (el) => !el.disabled && !el.readOnly;
+  const visible = (el) => shown(el) && editable(el);
   const isPassword = (el) => {
     if (el.type === 'password') seenPasswordBoxes.add(el);
     return seenPasswordBoxes.has(el);
@@ -34,14 +36,16 @@
   }
 
   // The username and password boxes belonging to the same form as `field`.
+  // `user` can be a box the site filled in and locked, so check `editable` before filling it.
   function boxesAround(field) {
     const scope = field?.form || document;
-    const inputs = [...scope.querySelectorAll('input')].filter((el) => visible(el) && !isCodeBox(el));
+    const all = [...scope.querySelectorAll('input')].filter((el) => shown(el) && !isCodeBox(el));
+    const inputs = all.filter(editable);
     const passwords = inputs.filter(isPassword);
     let user;
     if (passwords.length) {
-      const before = inputs.filter((el) => isTextLike(el) && el.compareDocumentPosition(passwords[0]) & Node.DOCUMENT_POSITION_FOLLOWING);
-      user = before.filter(looksLikeUser).pop() || before.pop();
+      const before = all.filter((el) => isTextLike(el) && el.compareDocumentPosition(passwords[0]) & Node.DOCUMENT_POSITION_FOLLOWING);
+      user = before.filter(looksLikeUser).pop() || before.filter(editable).pop();
     } else {
       user = inputs.find((el) => isTextLike(el) && /username|email/i.test(`${el.autocomplete} ${el.type} ${el.name}`) && looksLikeUser(el));
     }
@@ -103,12 +107,40 @@
     return node;
   }
 
-  // Ignores clicks faked by the page's own scripts.
+  // Ignores clicks faked by the page's own scripts. Mouse clicks arrive through
+  // `keepFromPage` below; this listener is for the keyboard.
+  const clickActions = new WeakMap();
   const button = (props, onClick, ...children) => {
     const node = el('button', { type: 'button', ...props }, ...children);
+    clickActions.set(node, onClick);
     node.addEventListener('click', (e) => { if (e.isTrusted) onClick(); });
     return node;
   };
+
+  // Many sites close their sign-in dialog on any press outside it, and our menu counts as
+  // outside. So the page never gets to see mouse events on our UI. Stopping them this early
+  // also keeps them from our own buttons, so the button under the pointer is found by position.
+  let pressedButton = null;
+  function keepFromPage(e) {
+    if (!ours(e)) return;
+    if (e.type === 'click' && e.detail === 0) return; // made by the keyboard, not the mouse
+    e.stopImmediatePropagation();
+    if (!e.isTrusted) return;
+    const under = root.elementFromPoint(e.clientX, e.clientY);
+    if (e.type === 'mousedown') {
+      pressedButton = e.button === 0 ? under?.closest('button') : null;
+      // Keeps the cursor in the page's box while you click.
+      if (dropdown?.contains(under)) e.preventDefault();
+    }
+    if (e.type === 'click') {
+      const node = under?.closest('button');
+      if (node && node === pressedButton && !node.disabled) clickActions.get(node)?.();
+      pressedButton = null;
+    }
+  }
+  for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click']) {
+    addEventListener(type, keepFromPage, { capture: true, passive: type.startsWith('touch') });
+  }
 
   const badge = (text) => el('span', { className: 'badge', textContent: (text || '?').slice(0, 1) });
   const label = (name, sub) => el('span', {}, el('span', { className: 'name', textContent: name }), el('span', { className: 'sub', textContent: sub }));
@@ -141,8 +173,6 @@
     if (!answer.locked && !accounts.length) return;
 
     const menu = el('div', { className: 'box menu' });
-    // Keeps the cursor in the page's box while you click.
-    menu.addEventListener('mousedown', (e) => e.preventDefault());
     if (answer.locked) {
       menu.append(button({ className: 'item' }, async () => {
         const opened = await ask('unlock');
@@ -173,7 +203,7 @@
     const { user, passwords } = boxesAround(field);
     closeDropdown();
     if (!login) return;
-    if (user && login.username) setValue(user, login.username);
+    if (user && editable(user) && login.username) setValue(user, login.username);
     if (passwords[0]) setValue(passwords[0], login.password);
   }
 

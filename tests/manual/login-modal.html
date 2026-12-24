@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><title>Login dialog test</title>
+<!--
+  A sign-in dialog that closes when you press outside it, like DbGate's.
+  Serve this folder (python -m http.server 8123 --bind 127.0.0.1) and open
+  http://127.0.0.1:8123/login-modal.html with a made-up login saved for that address.
+  Clicking KeyVault's suggestion must fill the password, keep the dialog open and leave the
+  search box empty. Also try ?locked, ?close=pointerdown and ?close=click.
+-->
+<style>body{font:14px system-ui;background:#1e1e1e;color:#eee}.window{position:fixed;top:120px;left:100px;width:600px;background:#2b3b3b;padding:20px}input{display:block;width:90%;padding:8px;margin:6px 0 14px}</style>
+<input id="search" placeholder="Search tables">
+<button id="open" type="button">Open the login dialog</button>
+<p id="log">Dialog not opened yet.</p>
+<script>
+  // Copies how DbGate behaves: no <form>, and the dialog closes on any press outside it.
+  const params = new URLSearchParams(location.search);
+  const closeOn = params.get('close') || 'mousedown';   // or pointerdown, click
+  const locked = params.has('locked');                  // user name shown but not editable
+  const log = document.getElementById('log');
+  function openDialog() {
+    const before = document.activeElement;
+    const box = document.createElement('div');
+    box.className = 'window';
+    box.innerHTML = `<b>Database Log In</b><label>Server<input name="connectionLabel" value="192.0.2.8" disabled></label>
+      <label>Username<input name="user" autocomplete="username" value="postgres" ${locked ? 'disabled' : ''}></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password"></label><button type="button">Connect</button>`;
+    document.body.append(box);
+    log.textContent = 'Dialog open.';
+    const outside = (e) => {
+      if (box.contains(e.target) || e.defaultPrevented) return;
+      document.removeEventListener(closeOn, outside, true);
+      box.remove();
+      before.focus();
+      log.textContent = `Dialog closed by a ${closeOn} outside it.`;
+    };
+    document.addEventListener(closeOn, outside, true);
+    box.querySelector('[name=password]').focus();
+  }
+  document.getElementById('open').addEventListener('click', () => setTimeout(openDialog));
+</script>

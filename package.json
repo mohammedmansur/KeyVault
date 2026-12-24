@@ -1,6 +1,6 @@
 {
   "name": "@mohammedmansur/keyvault",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Free, open-source password, API key and payment card manager for Chrome and Edge. Encrypted on your PC, with optional sync through your own private GitHub repository.",
   "keywords": [
     "password-manager",
