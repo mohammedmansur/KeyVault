@@ -134,7 +134,7 @@ node --test tests/*.test.mjs
 ```
 
 - **Automatic tests:** need Node 20 or later and nothing else (no `npm install`). They cover encryption, import and export, cards, authenticator codes, merging and sync. They use made-up values only.
-- **Try it by hand:** load the extension as above, make a vault with a test password and made-up logins, and use [tests/manual/checkout.html](tests/manual/checkout.html) to try card filling.
+- **Try it by hand:** load the extension as above, make a vault with a test password and made-up logins, and use [tests/manual/checkout.html](tests/manual/checkout.html) to try card filling. [tests/manual/login-modal.html](tests/manual/login-modal.html) checks filling inside a pop-up sign-in dialog.
 - **Try sync by hand:** follow [tests/manual/sync-checklist.md](tests/manual/sync-checklist.md) with a throwaway private repository. Never use your real vault for tests.
 - **Setup check:** `node scripts/check-setup.mjs yourname/your-data-repo` also confirms the data repository is not public.
 
